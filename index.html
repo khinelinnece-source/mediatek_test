@@ -1,0 +1,2077 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Cpu, 
+  Users, 
+  Briefcase, 
+  TrendingUp, 
+  MessageCircle, 
+  Send, 
+  CheckCircle2, 
+  BookOpen, 
+  BrainCircuit, 
+  Target, 
+  Share2, 
+  Award, 
+  Menu, 
+  X, 
+  Play, 
+  Globe, 
+  ArrowRight, 
+  GraduationCap, 
+  Sparkles, 
+  Youtube, 
+  ExternalLink, 
+  Lightbulb, 
+  Network, 
+  Layers, 
+  Smartphone, 
+  Tv, 
+  Wifi, 
+  BarChart3, 
+  Globe2, 
+  Zap, 
+  Box, 
+  FileText, 
+  DollarSign, 
+  Book, 
+  RotateCcw, 
+  ArrowLeftRight, 
+  ShieldCheck, 
+  Factory, 
+  Mail, 
+  Tag, 
+  ChevronDown, 
+  ChevronUp, 
+  HelpCircle, 
+  Wrench, 
+  MessageSquare,
+  Bot,
+  Loader2,
+  Terminal
+} from 'lucide-react';
+import { initializeApp } from "firebase/app";
+import { 
+  getFirestore, 
+  collection, 
+  addDoc, 
+  onSnapshot, 
+  query, 
+  orderBy, 
+  serverTimestamp, 
+  doc, 
+  updateDoc, 
+  arrayUnion 
+} from "firebase/firestore";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "firebase/auth";
+
+// --- Firebase Configuration & Initialization ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+// --- Gemini API Integration ---
+const generateGeminiResponse = async (prompt: string, systemInstruction: string, history: { role: string; parts: { text: string }[] }[] = []) => {
+  const apiKey = ""; // The execution environment provides the key at runtime.
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+  const contents = [
+    ...history,
+    { role: "user", parts: [{ text: prompt }] }
+  ];
+
+  const payload = {
+    contents: contents,
+    systemInstruction: { parts: [{ text: systemInstruction }] },
+    generationConfig: {
+      maxOutputTokens: 1000,
+      temperature: 0.7,
+    }
+  };
+
+  const delays = [1000, 2000, 4000, 8000, 16000];
+  for (let i = 0; i < 5; i++) {
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+
+      const data = await response.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || "Sorry, I couldn't generate a response.";
+    } catch (error) {
+      if (i === 4) return "Error connecting to AI service. Please try again later.";
+      await new Promise(resolve => setTimeout(resolve, delays[i]));
+    }
+  }
+};
+
+// --- AI Chat Component ---
+const AIChatWidget = ({ 
+  title, 
+  subtitle, 
+  systemPrompt, 
+  icon,
+  initialMessage,
+  placeholder = "Ask something..." 
+}: { 
+  title: string, 
+  subtitle: string, 
+  systemPrompt: string, 
+  icon: React.ReactNode,
+  initialMessage?: string,
+  placeholder?: string
+}) => {
+  const [input, setInput] = useState('');
+  const [messages, setMessages] = useState<{role: 'user' | 'model', text: string}[]>(
+    initialMessage ? [{role: 'model', text: initialMessage}] : []
+  );
+  const [loading, setLoading] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
+  const handleSend = async () => {
+    if (!input.trim() || loading) return;
+    
+    const userText = input.trim();
+    setInput('');
+    setMessages(prev => [...prev, { role: 'user', text: userText }]);
+    setLoading(true);
+
+    // Format history for API
+    const history = messages.map(m => ({
+      role: m.role === 'user' ? 'user' : 'model',
+      parts: [{ text: m.text }]
+    }));
+
+    const response = await generateGeminiResponse(userText, systemPrompt, history);
+    
+    setMessages(prev => [...prev, { role: 'model', text: response }]);
+    setLoading(false);
+  };
+
+  return (
+    <div className="bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col h-[500px] w-full mt-8 animate-fade-in ring-1 ring-slate-700/50 hover:ring-orange-500/30 transition-all">
+      <div className="bg-slate-800/80 p-4 border-b border-slate-700 flex items-center gap-3 backdrop-blur-md sticky top-0 z-10">
+        <div className="p-2 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-lg text-white shadow-lg">
+          {icon}
+        </div>
+        <div>
+          <h3 className="font-bold text-white text-lg flex items-center gap-2">
+            {title}
+            <span className="text-[10px] bg-gradient-to-r from-blue-500 to-cyan-500 text-white px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Gemini AI</span>
+          </h3>
+          <p className="text-xs text-gray-400">{subtitle}</p>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-slate-950/50">
+        {messages.length === 0 && (
+          <div className="flex flex-col items-center justify-center h-full text-gray-500 text-sm italic gap-2 opacity-60">
+            <Bot size={32} />
+            <p>Start the conversation...</p>
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[85%] p-3 rounded-2xl text-sm leading-relaxed shadow-sm ${
+              m.role === 'user' 
+                ? 'bg-blue-600 text-white rounded-br-none' 
+                : 'bg-slate-800 text-gray-200 border border-slate-700 rounded-bl-none'
+            }`}>
+              {m.role === 'model' && <Bot size={14} className="mb-1 text-orange-400" />}
+              <div className="whitespace-pre-wrap">{m.text}</div>
+            </div>
+          </div>
+        ))}
+        {loading && (
+          <div className="flex justify-start">
+            <div className="bg-slate-800 p-3 rounded-2xl rounded-bl-none border border-slate-700 flex items-center gap-2">
+              <Loader2 className="animate-spin text-orange-500" size={16} />
+              <span className="text-xs text-gray-400">Thinking...</span>
+            </div>
+          </div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div className="p-4 bg-slate-900 border-t border-slate-800">
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+            placeholder={placeholder}
+            disabled={loading}
+            className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 placeholder-gray-600 transition-all disabled:opacity-50"
+          />
+          <button
+            onClick={handleSend}
+            disabled={loading || !input.trim()}
+            className="p-3 bg-orange-600 hover:bg-orange-500 text-white rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-all hover:scale-105 active:scale-95 shadow-lg shadow-orange-900/20"
+          >
+            <Send size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- Types & Translations ---
+type Lang = 'zh' | 'en';
+type Page = 'home' | 'team' | 'company' | 'job' | 'market' | 'qa';
+
+const content = {
+  zh: {
+    nav: {
+      team: '團隊資訊',
+      company: '公司介紹',
+      job: '職缺詳情',
+      market: '市場分析',
+      qa: '互動問答',
+      backHome: '返回首頁',
+      langLabel: 'English' 
+    },
+    home: {
+      tagline: 'Co-opetitive Dynamics & Platform Strategy',
+      title: '競合策略與平台生態',
+      subtitle: '深入解析 MediaTek 智慧型手機業務單元 (Smartphone BU) 在全球價值網中的定位與策略',
+      explore: '開始探索',
+    },
+    team: {
+      title: '團隊資訊',
+      subtitle: '我們的動機與成員介紹',
+      motivationTitle: '專案動機',
+      motivationText: '在半導體產業日趨激烈的競爭環境下，單純的競爭或合作已無法解釋複雜的市場動態。我們選擇聯發科作為研究對象，旨在探討其如何透過天璣 (Dimensity) 系列晶片建立獨特的競合優勢。本專案將進一步分析目標職位的核心職責，並運用課程所授之競合動態與價值鏈工具，深度剖析聯發科的競爭者與生態系。我們期望藉此透徹理解其業務模式，並在製作本網頁的過程中，實際模擬產品經理 (PM) 的思維視角，從市場洞察到產品呈現，完成一次完整的策略規劃實踐。',
+      aiVideoBtn: '前往 YouTube 觀看 AI 自我介紹',
+      clickToExpand: '點擊查看詳細經歷',
+      members: [
+        {
+          name: 'Tammy Wu',
+          zhName: '吳羽棠',
+          age: '21',
+          dept: 'IPCM',
+          hobbies: '彈鋼琴、閱讀、聽音樂',
+          future: '記者 (Journalist)',
+          exp: [
+              '校內：鋼琴社社長、社團博覽會美宣長、校際秋季健行總務與補給站長',
+              '校外：日月潭馬拉松志工、埔里山城派對馬拉松志工、埔里單車節志工、天使心家族社會福利基金會志工'
+          ],
+          videoId: 'zR2OWOlgRGI',
+          imgId: '1K1KvteGv4lMag75fSyYpxZN0WMmzYhwH'
+        },
+        {
+          name: 'Khine Linn',
+          zhName: '林凱',
+          age: '36',
+          dept: 'BAITIA',
+          hobbies: '彈吉他、水族愛好者、游泳',
+          future: '專案顧問 (Project Consultant)',
+          exp: [
+              'Telenor 網路策略與架構副理 (制定國家級連接目標策略)',
+              'Ooredoo 資深微波設計工程師 (傳輸網路拓撲優化)',
+              'Ooredoo 電信實施稽核工程師 (站點建設計畫與供應商評選)',
+              'Elite Tech 初級助理工程師 (FTTx 與 GSM 專案維修)'
+          ],
+          videoId: '7CoNwq6Nu5I',
+          imgId: '1b-wg_DoDAkJBXq3qm8ohjPeUgcfgnk5a'
+        },
+        {
+          name: 'Jeremy Wang',
+          zhName: '王毓翰',
+          age: '20',
+          dept: 'IPCM',
+          hobbies: '園藝、書法',
+          future: '產品經理 (PM) / 管理職',
+          futureDesc: '結合跨領域訓練與策略思維',
+          exp: [
+              'IPCM系學會會長',
+              '國科會大專生計畫(預計參加)',
+              '創業聯盟競賽',
+              '助教'
+          ],
+          videoId: 'RokMKyqjtGE',
+          imgId: '1QxyuLJlWeXQaaj1OBhZXHiiUM-IFim4s'
+        },
+        {
+          name: 'Ian Yang',
+          zhName: '楊勛仲',
+          age: '20',
+          dept: 'IPCM',
+          hobbies: '游泳、重訓、參觀水族館',
+          future: '國際商務與金融專家',
+          futureDesc: '結合體育訓練經驗與管理分析',
+          exp: [
+              '社團幹部',
+              '民宿工作人員',
+              '游泳教練',
+              '救生員',
+              '交通管理',
+              '產品銷售'
+          ],
+          videoId: 'd-gWJpjRbH8',
+          imgId: '1E43KV81Ud308WomhE1gH2L2SxXfMUfry'
+        }
+      ],
+      labels: {
+        dept: '系級',
+        hobby: '興趣',
+        future: '未來展望',
+        exp: '經歷與亮點'
+      },
+      aiToolsTitle: '本專案使用的 AI 工具',
+      aiTools: [
+        { name: 'Gemini 3.0', url: 'https://gemini.google.com/app' },
+        { name: 'Canvas', url: '#' },
+        { name: 'Deep Research', url: '#' },
+        { name: 'Guide Learning', url: '#' },
+        { name: 'ChatGPT 5.2', url: 'https://chatgpt.com/' },
+        { name: 'Marketing Research', url: '#' },
+        { name: 'Scholar AI', url: '#' },
+        { name: 'Scholar GPT', url: '#' },
+        { name: 'Notebook LM', url: 'https://notebooklm.google/' },
+        { name: 'Otter AI', url: 'https://otter.ai/' },
+        { name: 'D-ID Video', url: 'https://www.d-id.com/' }
+      ]
+    },
+    company: {
+      title: '公司介紹 — MediaTek',
+      heroHeadline: '以先進的智慧型手機晶片技術引領世界，驅動下一代行動運算。',
+      heroSub: '聯發科技站在行動晶片創新的最前線，不斷重新定義效能與效率的標準。',
+      overviewTitle: '公司概覽',
+      overviewText: '聯發科技是全球領先的無線通訊與智慧裝置晶片解決方案供應商，在智慧型手機市場佔有重要地位。透過高度整合的 SoC 設計，公司支援全球多樣化的品牌與市場需求。',
+      coreValues: [
+        { title: '創新 (Innovation)', desc: '持續投資先進製程、AI 與行動通訊技術，推動晶片效能的長期演進，專注於未來的應用場景而非單一產品世代。' },
+        { title: '競合動態 (Co-opetitive)', desc: '在高度競爭的半導體產業中，透過結合競爭與合作的動態關係，在標準制定、供應鏈協調與市場擴展間取得平衡。' },
+        { title: '價值網洞察 (Value-Net)', desc: '重視在包含晶圓代工、終端品牌與通路之價值網中的定位，將供應商能力與客戶需求對齊，優化成本與上市時間。' }
+      ],
+      buTitle: '事業群與策略核心',
+      buOverview: '聯發科技擁有全球化且多元的晶片產品組合，涵蓋行動通訊、智慧家庭、IoT 與連接技術，支援跨市場週期的長期成長。',
+      buSmartphoneTitle: '智慧型手機事業部 (Smartphone BU)',
+      buSmartphoneDesc: '作為公司的核心競爭引擎，驅動技術節奏與規模優勢。以天璣 (Dimensity) 系列為核心，全面覆蓋從旗艦到主流的智慧型手機市場。',
+      otherBusTitle: '其他事業群',
+      otherBus: [
+        { name: '智慧家庭與電視', desc: '全球消費性顯示與多媒體市場解決方案' },
+        { name: '物聯網 (IoT)', desc: '工業與消費性應用，強化邊緣運算滲透率' },
+        { name: '無線連接 (Connectivity)', desc: 'Wi-Fi 與藍牙技術，擴展跨平台連接價值' }
+      ],
+      cta: '探索 MediaTek 的晶片技術，了解我們在全球半導體價值網中的策略角色。',
+      links: {
+        web: '前往聯發科官網',
+        stock: '查看股價資訊 (2454.TW)'
+      }
+    },
+    job: {
+      title: '職缺介紹',
+      subtitle: '加入頂尖團隊，定義未來通訊',
+      position: 'Product Marketing Manager (PMM) – Smartphone',
+      location: '台灣新竹 | 全職',
+      apply: '立即應徵',
+      jobOverviewTitle: '職位綜述',
+      jobOverview: '智慧型手機產品行銷經理 (PMM) 負責推動聯發科智慧型手機 SoC 產品組合（包括天璣 5G 和 Helio 4G 平台）的成功。此角色結合深厚的產品技術理解、市場導入 (GTM) 執行力以及跨部門協作，以賦能全球 Android OEM 合作夥伴並強化聯發科的市場地位。',
+      descTitle: '主要職責',
+      descGroups: [
+        {
+          title: '產品與技術主責 (Ownership)',
+          points: [
+            '負責智慧型手機 SoC 的產品規劃、行銷推廣及專案導入 (Design-in)。',
+            '深入了解天璣與 Helio 平台，聚焦 AI、影像、遊戲、連接性與能效優勢。',
+            '支援 OEM 客戶理解產品差異化與不同市場層級的應用場景。'
+          ]
+        },
+        {
+          title: '市場導入策略 (GTM Strategy)',
+          points: [
+            '定義並執行產品發布策略，包含定位、定價、包裝與通路策略。',
+            '管理跨區域的全方位行銷活動與產品發布執行。',
+            '將產品功能轉化為清晰的客戶與商業價值主張。'
+          ]
+        },
+        {
+          title: '市場情資與競爭分析',
+          points: [
+            '執行涵蓋市場規模、客戶區隔與買家痛點的市場分析。',
+            '建立競爭分析與定位，以支援產品與商業策略發展。'
+          ]
+        },
+        {
+          title: '跨部門協作',
+          points: [
+            '與工程、產品開發、銷售、營運、財務及法務團隊緊密合作。',
+            '管理客戶關係，保持有效的溝通與協作。',
+            '為銷售與客戶面對面團隊提供簡報、銷售素材、培訓與常見問題集 (FAQs)。'
+          ]
+        },
+        {
+          title: '產品藍圖與執行',
+          points: [
+            '規劃並管理產品藍圖 (Roadmap) 及相關行銷與產品管理活動。',
+            '協調跨功能團隊執行產品計畫，達成商業與財務目標。'
+          ]
+        }
+      ],
+      compTitle: '薪資福利',
+      salary: '參考範圍：月薪 ≥ TWD 40,000',
+      benefitsList: [
+        {
+          title: '學習與發展',
+          items: ['結構化培訓系統與清晰的學習藍圖', '多樣化學習資源 (OJT、外部課程)', '知識分享與研究獎勵機制']
+        },
+        {
+          title: '貼心福利',
+          items: ['身心發展：健身設施、紓壓服務', '知性生活：藝文活動、旅遊諮詢', '社群關係：家庭支持、社會公益', '貼心服務：票務代訂、生活協助']
+        }
+      ],
+      ksaTitle: '勝任能力 (KSA)',
+      ksa: {
+        knowledge: {
+            title: 'Knowledge (知識)',
+            tags: ['電子工程', '資訊', '商業'],
+            points: [
+                '電子工程、資工、商業或相關領域背景。',
+                '深入了解智慧型手機與消費電子產業 (含 5G/4G SoC)。',
+                '熟悉 GTM 流程、市場分析與競爭分析。'
+            ]
+        },
+        skill: {
+            title: 'Skills (技能)',
+            tags: ['流利英文', '顧客洞察'],
+            points: [
+                '將複雜技術轉化為清晰市場訊息與價值主張的能力。',
+                '強大的數據解讀、客戶洞察與競爭動態分析能力。',
+                '流利的英語溝通能力 (聽說讀寫)。'
+            ]
+        },
+        attitude: {
+            title: 'Attitude (態度)',
+            tags: ['跨部門協作', '快節奏與強適應性'],
+            points: [
+                '自我驅動與結果導向，對產品與市場成果有強烈責任感 (Ownership)。',
+                '具備與跨部門及全球團隊合作的協作精神。',
+                '適應力強，願在快節奏、技術驅動的環境中學習。'
+            ]
+        }
+      },
+      termTitle: '專有名詞學習卡 (Flashcards)',
+      terms: [
+        { term: 'Project Design-in', def: '客戶在開發階段評估並整合聯發科晶片，早於量產。' },
+        { term: 'Project Design-win', def: '客戶正式選用該解決方案進行量產。' },
+        { term: 'Roadmap', def: '產品規格、效能目標、時程與市場定位的長期規劃。' },
+        { term: 'NTN / NPU / zRAM / SLC', def: '關鍵的晶片組相關技術 (非地面網路、神經處理單元等)。' }
+      ]
+    },
+    market: {
+      title: '市場分析：競合動態',
+      subtitle: '基於市場共同性與資源相似性的多維度分析',
+      resourceTitle: '資源配置分析',
+      tangibleTitle: '有形資源 (Tangible Resources)',
+      intangibleTitle: '無形資源 (Intangible Resources)',
+      tangiblePoints: [
+        'SoC 產品組合：天璣 (Dimensity) 覆蓋 5G 入門到旗艦；Helio 鎖定 4G 市場。',
+        'R&D 與設計能力：具競爭力的多核心 CPU, GPU, NPU 與整合數據機 (Modem) 設計。',
+        'Fabless 模式：與晶圓代工廠 (如 TSMC) 緊密合作。'
+      ],
+      intangiblePoints: [
+        '品牌優勢：在性價比 (Cost-to-Performance) 手機市場具強大品牌力。',
+        'AI & 多媒體 IP：強化相機、遊戲與使用者體驗的獨家 IP。',
+        'OEM 夥伴關係：廣泛的全球 Android 品牌合作夥伴。',
+        '生態系採用：在全球 Android 機型中被廣泛採用。'
+      ],
+      matrixTitle: '競爭者策略定位矩陣 (Competitor Strategic Positioning Matrix)',
+      matrixX: '資源相似性',
+      matrixY: ['市', '場', '共', '同', '性'], // Array for vertical rendering
+      competitorsList: [
+        {
+          id: 'qualcomm',
+          name: 'Qualcomm',
+          mc: 'High',
+          rs: 'High-Medium',
+          desc: 'Snapdragon 8/7/6/4 families',
+          analysis: '全價格帶的直接競爭。雙方皆設計複雜的 ARM 架構 SoC。Qualcomm 在旗艦效能與 Modem 技術領先，MediaTek 則在能效與成本上極具侵略性。',
+          color: 'bg-red-500'
+        },
+        {
+          id: 'samsung',
+          name: 'Samsung LSI',
+          mc: 'Medium',
+          rs: 'Medium',
+          desc: 'Exynos Series',
+          analysis: '中等市場重疊。主要在中階 Android 手機市場，但策略不同。聯發科依賴高效外包，而三星則追求主要針對其 Galaxy 裝置的垂直整合。',
+          color: 'bg-blue-500'
+        },
+        {
+          id: 'unisoc',
+          name: 'UNISOC',
+          mc: 'Medium',
+          rs: 'Medium-Low',
+          desc: 'T-series / Entry 5G',
+          analysis: '預算市場的重疊。UNISOC 專注於成本優化的入門與 4G 市場。MediaTek 在全球 OEM 夥伴關係與品牌認知度上遠勝於此。',
+          color: 'bg-purple-500'
+        },
+        {
+          id: 'apple',
+          name: 'Apple',
+          mc: 'Low',
+          rs: 'Low',
+          desc: 'A-Series',
+          analysis: '極低的直接競爭。Apple 晶片僅用於 iPhone (iOS 生態)，硬體與軟體高度封閉整合，與 MediaTek 的廣泛 Android 策略截然不同。',
+          color: 'bg-gray-500'
+        }
+      ],
+      termTitle: '市場概念學習卡 (Key Concepts)',
+      terms: [
+          { term: '有形資源 (Tangible Resources)', def: '企業可被實際看見、衡量，並列於資產負債表上的實體或財務資源 (如：財務資源、實體資產、技術設備)。' },
+          { term: '無形資源 (Intangible Resources)', def: '無實體形態、難以直接衡量，但能為企業創造價值與競爭優勢的資源 (如：品牌形象、專利、組織文化)。' },
+          { term: '市場共同性 (Market Commonality)', def: '兩家或多家企業在相同產品市場或地理市場中重疊競爭的程度。' },
+          { term: '資源相似性 (Resource Similarity)', def: '競爭企業之間在資源結構、能力與策略資產上的相似程度。' }
+      ],
+      valueNetTitle: '價值網 (Value Net) - 點擊節點查看詳情',
+      clickDetails: '點擊查看詳情',
+      vnData: [
+        {
+          id: 'SUPPLIER',
+          category: '供應商 (SUPPLIER)',
+          icon: <Box className="w-5 h-5" />,
+          color: 'border-blue-500 bg-blue-500/10',
+          partners: [
+            { name: 'IP 供應商 (IP Providers)', details: 'Arm Holdings: 提供 CPU/GPU 架構授權，為行動晶片核心組件。' },
+            { name: 'EDA 工具 (EDA Tools)', details: 'Cadence & Synopsys: 提供晶片設計軟體與 IP 授權，加速 2nm 設計生產力 (提升 30%) 與驗證速度。' },
+            { name: '晶圓代工 (Foundry)', details: 'TSMC (台積電): 唯一先進製程夥伴 (3nm/2nm)，負責旗艦晶片生產。' }
+          ],
+          valueProvided: '雙向價值：MediaTek 透過 20 億台裝置出貨量擴大 Arm 的市場滲透率；反饋數據協助 Cadence 優化工具。'
+        },
+        {
+          id: 'CUSTOMER',
+          category: '客戶 (CUSTOMER)',
+          icon: <Users className="w-5 h-5" />,
+          color: 'border-green-500 bg-green-500/10',
+          partners: [
+            { name: '智慧手機品牌 (Smartphone OEMs)', details: 'OPPO, Vivo, Xiaomi, Realme, Huawei (5G 市佔率達 30%)。' }
+          ],
+          valueProvided: '價值提供：價格優勢 (高性能低成本)、效能與效率 (天璣 9500 功耗降低 37%)、協助客戶搶佔中低階與新興市場 (拉美、中東非洲)。'
+        },
+        {
+          id: 'COMPETITOR',
+          category: '競爭者 (COMPETITOR)',
+          icon: <ShieldCheck className="w-5 h-5" />,
+          color: 'border-red-500 bg-red-500/10',
+          partners: [
+            { name: 'Qualcomm (高通)', details: '最大競爭對手。Snapdragon 在旗艦與 AI 領域強勢，但在中階市場面臨 MediaTek 價格壓力。' },
+            { name: 'UNISOC (紫光展銳)', details: '中國市場中低階 5G (T8300) 主要對手，價格競爭激烈，已打入小米 Redmi 供應鏈。' }
+          ],
+          valueProvided: '動態競爭：Qualcomm 促使 MediaTek 往高階與 AI 發展；UNISOC 迫使 MediaTek 防守中低階市場份額。'
+        },
+        {
+          id: 'COMPLEMENTOR',
+          category: '互補者 (COMPLEMENTOR)',
+          icon: <Factory className="w-5 h-5" />,
+          color: 'border-purple-500 bg-purple-500/10',
+          partners: [
+            { name: 'TSMC (台積電)', details: '核心夥伴。提供 3nm N3P 製程與 CoWoS 封裝。使設計轉化為實體高效能晶片。' },
+            { name: 'ASE (日月光)', details: '封裝加速器。提供 FC-BGA 與先進封裝，加速產品上市。' },
+            { name: 'KYEC (京元電)', details: '品質守門員。負責高複雜度晶片測試，確保良率與穩定性。' }
+          ],
+          valueProvided: '互補價值：MediaTek 的 10 億顆年出貨量為互補者帶來穩定營收與產能利用率；共同驗證新技術 (如 CoWoS) 降低研發風險。'
+        }
+      ]
+    },
+    qa: {
+      title: 'FAQ & 互動問答',
+      subtitle: '常見問題集與提問區',
+      submit: '送出',
+      reportIssue: '問題回報 (Report Issue)',
+      faqTitle: '常見問題 (FAQ)',
+      faqs: [
+        {
+          q: '聯發科為什麼選擇將晶圓製造、包裝和測試外包？',
+          a: '聯發科選擇將晶圓製造、封裝和測試外包，以便專注於其核心競爭力—積體電路設計。在避免高額資本投入和風險的同時，利用專業代工廠的技術和規模效應，並保持生產靈活性，這種外包策略幫助聯發科在資金、風險管理、技術創新和市場響應速度方面保持了優勢。'
+        },
+        {
+          q: '除了手機晶片，聯發科還有哪些業務？',
+          a: '除了手機晶片，聯發科還生產用於家庭娛樂（智慧電視、機上盒）、無線通訊、物聯網 (IoT)、汽車電子以及近年來主流發展的 AI 伺服器/資料中心 ASIC 晶片。'
+        },
+        {
+          q: 'PMM 職位對英語能力有什麼要求？',
+          a: '產品行銷經理需要製定全球市場策略，與國際團隊（例如美國、印度和日本的團隊）協作溝通，協調跨國項目，並以英語撰寫報告和簡報。因此，我們希望求職者俱備出色的口頭溝通能力和專業的寫作能力，能夠流暢地處理國際會議和文件。'
+        },
+        {
+          q: '什麼是手機晶片？',
+          a: '手機晶片是手機的大腦和心臟，整合了 CPU、GPU、NPU（人工智慧處理器）、ISP（影像處理單元）和 5G 數據機等多個核心，分別負責運算、圖形渲染、人工智慧任務、拍照和連網等功能，確保手機流暢運作並能快速支援各種功能。'
+        },
+        {
+          q: '為什麼聯發科的定價比高通的低？',
+          a: '聯發科的行動晶片（例如天璣系列）價格比高通驍龍晶片低約 50%，這主要是因為其研發策略和規模經濟。聯發科採用 Arm 標準 CPU/GPU 設計，無需對客製化核心進行大量投資，從而顯著降低了研發成本。其策略重點在於成本效益，避免了高通的專利費和品牌溢價，吸引了小米和 OPPO 等中高端智慧型手機製造商，擴大了市場份額，並透過年出貨量超過 10 億顆的晶片攤銷固定成本，從而增強了價格競爭力。其利潤主要來自銷售而非單價，實現了規模經濟。'
+        }
+      ],
+      quizTitle: '知識挑戰 (Quiz Challenge)',
+      quizzes: [
+        {
+          category: '公司介紹',
+          question: '如果只能用一個技術領域來概括 MediaTek 的核心重心，會最貼近的會是哪一項？',
+          options: [
+            { text: 'A. 雲端運算與資料中心晶片', isCorrect: false },
+            { text: 'B. 智慧型手機晶片技術', isCorrect: true },
+            { text: 'C. 汽車電子控制晶片', isCorrect: false }
+          ],
+          explanation: '解釋：整段公司介紹的描述都是從智慧型手機出發，談效能、效率與行動運算的應用場景，並沒有把主軸放在資料中心或車用系統。'
+        },
+        {
+            category: '公司介紹',
+            question: '公司介紹中提到的「站在創新的最前線」，實際上是在指哪一個技術方向？',
+            options: [
+              { text: 'A. 行動晶片', isCorrect: true },
+              { text: 'B. 軟體平台', isCorrect: false },
+              { text: 'C. 半導體設備製造', isCorrect: false }
+            ],
+            explanation: '解釋：文中的「創新前線」是搭配行動裝置與晶片技術一起出現的，語意上是在強調行動晶片本身的演進，而不是平台或製造端。'
+        },
+        {
+          category: '公司介紹',
+          question: '從整體定位來看，MediaTek 比較接近下列哪一種公司角色？',
+          options: [
+            { text: 'A. 提供作業系統與應用服務', isCorrect: false },
+            { text: 'B. 提供無線通訊與智慧裝置晶片解決方案', isCorrect: true },
+            { text: 'C. 提供雲端基礎建設服務', isCorrect: false }
+          ],
+          explanation: '解釋：公司概覽中不斷提到的是晶片、通訊與整合式解決方案，顯示 MediaTek 的位置是在硬體與系統層，而非軟體或雲端服務。'
+        },
+        {
+            category: '公司介紹',
+            question: 'MediaTek 在 SoC 設計上的取向，最符合下列哪一種描述？',
+            options: [
+              { text: 'A. 專注單一功能的模組化設計', isCorrect: false },
+              { text: 'B. 強調高度整合以因應不同市場需求', isCorrect: true },
+              { text: 'C. 以少量高客製產品為主', isCorrect: false }
+            ],
+            explanation: '解釋：介紹中明確點出「高度整合」與「多樣化市場」，這表示 SoC 設計的目標是通用性與規模，而不是單一用途或少量客製。'
+        },
+        {
+            category: '公司介紹',
+            question: '在產業互動的描述上，MediaTek 採用的是哪一種觀點？',
+            options: [
+              { text: 'A. 把其他廠商視為單純競爭者', isCorrect: false },
+              { text: 'B. 只強調與夥伴的合作關係', isCorrect: false },
+              { text: 'C. 同時存在競爭與合作的關係', isCorrect: true }
+            ],
+            explanation: '解釋：公司介紹中特別使用「競合」這個概念，說明 MediaTek 在產業中並非只競爭或只合作，而是兩者並存。'
+        },
+        {
+          category: '職缺詳情',
+          question: '從職缺內容來看，這個職位最核心負責的是哪一類產品？',
+          options: [
+            { text: 'A. IoT 與智慧家庭晶片', isCorrect: false },
+            { text: 'B. 5G 旗艦智慧型手機晶片', isCorrect: true },
+            { text: 'C. 無線連接與 Wi-Fi 模組', isCorrect: false }
+          ],
+          explanation: '解釋：職缺說明中直接點出 Smartphone BU 與 5G 旗艦產品線，顯示這個角色的重心放在高階智慧型手機晶片。'
+        },
+        {
+            category: '職缺詳情',
+            question: '這個職位在產品流程中的參與範圍，最接近下列哪一段？',
+            options: [
+              { text: 'A. 從製造到出貨', isCorrect: false },
+              { text: 'B. 從規格定義到市場導入（GTM）', isCorrect: true },
+              { text: 'C. 從行銷企劃到品牌溝通', isCorrect: false }
+            ],
+            explanation: '解釋：工作內容明確提到規格定義與 GTM，代表此角色橫跨產品規劃與市場導入，而非製造或單純行銷。'
+        },
+        {
+            category: '職缺詳情',
+            question: '在市場分析的部分，職缺中特別點名需要關注的競爭對象是誰？',
+            options: [
+              { text: 'A. Samsung、Sony', isCorrect: false },
+              { text: 'B. Qualcomm、Apple', isCorrect: true },
+              { text: 'C. Google、Microsoft', isCorrect: false }
+            ],
+            explanation: '解釋：職缺描述中直接列出 Qualcomm 與 Apple，顯示這兩家被視為 Smartphone SoC 市場中最關鍵的對手。'
+        },
+        {
+          category: '市場分析',
+          question: '在資源配置的分類中，哪一項屬於「看得見、可直接配置的資源？',
+          options: [
+            { text: 'A. OEM 夥伴關係', isCorrect: false },
+            { text: 'B. AI 與多媒體 IP', isCorrect: false },
+            { text: 'C. SoC 產品組合', isCorrect: true }
+          ],
+          explanation: '解釋：SoC 產品本身是具體存在、可管理的資源，因此被歸類為有形資源，而不是關係或智慧財產。'
+        },
+        {
+            category: '市場分析',
+            question: 'Helio 系列在整體產品配置中，主要對應哪一個市場？',
+            options: [
+              { text: 'A. 5G 旗艦市場', isCorrect: false },
+              { text: 'B. 5G 入門到旗艦', isCorrect: false },
+              { text: 'C. 4G 市場', isCorrect: true }
+            ],
+            explanation: '解釋：分析中清楚將 Helio 系列與 4G 市場連結，用來區隔主打 5G 的其他產品線。'
+        },
+        {
+            category: '市場分析',
+            question: '下列哪一項比較符合「無形資源」的特性？',
+            options: [
+              { text: 'A. Fabless 模式', isCorrect: false },
+              { text: 'B. 品牌優勢（性價比）', isCorrect: true },
+              { text: 'C. 多核心 CPU、GPU、NPU 整合能力', isCorrect: false }
+            ],
+            explanation: '解釋：品牌形象與性價比屬於市場認知層面的優勢，無法直接量化，因此被歸類為無形資源。'
+        },
+        {
+            category: '市場分析',
+            question: '在價值網中，OPPO、Vivo、Xiaomi 的角色是什麼？',
+            options: [
+              { text: 'A. 競爭者', isCorrect: false },
+              { text: 'B. 客戶', isCorrect: true },
+              { text: 'C. 供應商', isCorrect: false }
+            ],
+            explanation: '解釋：這些品牌在價值網中被放在終端採用者的位置，代表其角色是使用 MediaTek 晶片的客戶。'
+        },
+        {
+            category: '市場分析',
+            question: 'TSMC、ARM 與 Google 在價值網中的定位較接近哪一類？',
+            options: [
+              { text: 'A. 競爭者', isCorrect: false },
+              { text: 'B. 供應商', isCorrect: false },
+              { text: 'C. 互補者', isCorrect: true }
+            ],
+            explanation: '解釋：這些公司提供的製程、IP 或平台能強化 MediaTek 產品的整體價值，因此被視為互補角色。'
+        },
+        {
+            category: '市場分析',
+            question: 'IP Providers 與 EDA 工具在價值網中主要扮演什麼角色？',
+            options: [
+              { text: 'A. 客戶', isCorrect: false },
+              { text: 'B. 供應商', isCorrect: true },
+              { text: 'C. 互補者', isCorrect: false }
+            ],
+            explanation: '解釋：IP 與 EDA 工具是晶片設計不可或缺的投入項目，因此在價值網中被歸類為供應商。'
+        }
+      ]
+    }
+  },
+  en: {
+    nav: {
+      team: 'Team Info',
+      company: 'Company',
+      job: 'Job Details',
+      market: 'Market Analysis',
+      qa: 'Interactive Q&A',
+      backHome: 'Back to Home',
+      langLabel: '中文' 
+    },
+    // ... (English Home & Team same as before, but with AI Tools in team)
+    home: {
+      tagline: 'Co-opetitive Dynamics & Platform Strategy',
+      title: 'Strategy & Ecosystem',
+      subtitle: 'Deep dive into MediaTek Smartphone BU\'s positioning and strategy within the global value net.',
+      explore: 'Start Exploring',
+    },
+    team: {
+      title: 'Team Information',
+      subtitle: 'Our Motivation & Members',
+      motivationTitle: 'Project Motivation',
+      motivationText: 'In the increasingly competitive semiconductor industry, simple competition or cooperation can no longer explain complex market dynamics. We have chosen MediaTek as our research subject to explore how it builds unique coopetitive advantages through its Dimensity series chips. This project will further analyze the core responsibilities of the target position and utilize the "Coopetition Dynamics" and "Value Chain" tools taught in class to conduct a deep analysis of MediaTek\'s competitors and ecosystem. Through this, we aim to gain a thorough understanding of its business model. Furthermore, by creating this website, we intend to simulate a Product Manager\'s (PM) perspective—from market insight to product presentation—completing a full-scale practice of strategic planning.',
+      aiVideoBtn: 'Watch AI Intro on YouTube',
+      clickToExpand: 'Click to expand details',
+      members: [
+        {
+          name: 'Tammy Wu',
+          zhName: '吳羽棠',
+          age: '21',
+          dept: 'IPCM',
+          hobbies: 'Playing piano, Reading, Music',
+          future: 'Journalist',
+          exp: [
+              'School: President of Piano Club, Art Director of Club Fair, Officer for Inter-school Hiking.',
+              'Off-campus: Volunteer for Sun Moon Lake Marathon, Puli Cycling Festival, and Angel Heart Family Foundation.'
+          ],
+          videoId: 'zR2OWOlgRGI',
+          imgId: '1K1KvteGv4lMag75fSyYpxZN0WMmzYhwH'
+        },
+        {
+          name: 'Khine Linn',
+          zhName: '林凱',
+          age: '36',
+          dept: 'BAITIA',
+          hobbies: 'Guitar, Aquarist, Swimming',
+          future: 'Project Consultant',
+          exp: [
+              'Asst. Manager at Telenor (Network Strategy).',
+              'Senior Microwave Engineer at Ooredoo.',
+              'Telecom Auditor at Ooredoo.',
+              'Jr. Engineer at Elite Tech.'
+          ],
+          videoId: '7CoNwq6Nu5I',
+          imgId: '1b-wg_DoDAkJBXq3qm8ohjPeUgcfgnk5a'
+        },
+        {
+          name: 'Jeremy Wang',
+          zhName: '王毓翰',
+          age: '20',
+          dept: 'IPCM',
+          hobbies: 'Gardening, Calligraphy',
+          future: 'Product Manager (PM)',
+          futureDesc: 'Aiming for managerial & project-oriented roles',
+          exp: [
+              'President of IPCM SA',
+              'Start-up Competition',
+              'NSTC Research (Planned)',
+              'TA'
+          ],
+          videoId: 'RokMKyqjtGE',
+          imgId: '1QxyuLJlWeXQaaj1OBhZXHiiUM-IFim4s'
+        },
+        {
+          name: 'Ian Yang',
+          zhName: '楊勛仲',
+          age: '20',
+          dept: 'IPCM',
+          hobbies: 'Swimming, Weight training, Aquariums',
+          future: 'Int\'l Business & Finance Pro',
+          futureDesc: 'Combining sports discipline with analytics',
+          exp: [
+              'Club Officer',
+              'Swimming Instructor',
+              'Lifeguard',
+              'Traffic Mgmt',
+              'Sales'
+          ],
+          videoId: 'd-gWJpjRbH8',
+          imgId: '1E43KV81Ud308WomhE1gH2L2SxXfMUfry'
+        }
+      ],
+      labels: {
+        dept: 'Dept',
+        hobby: 'Hobbies',
+        future: 'Future Career',
+        exp: 'Experience & Highlights'
+      },
+      aiToolsTitle: 'AI Tools Used',
+      aiTools: [
+        { name: 'Gemini 3.0', url: 'https://gemini.google.com/app' },
+        { name: 'Canvas', url: '#' },
+        { name: 'Deep Research', url: '#' },
+        { name: 'Guide Learning', url: '#' },
+        { name: 'ChatGPT 5.2', url: 'https://chatgpt.com/' },
+        { name: 'Marketing Research', url: '#' },
+        { name: 'Scholar AI', url: '#' },
+        { name: 'Scholar GPT', url: '#' },
+        { name: 'Notebook LM', url: 'https://notebooklm.google/' },
+        { name: 'Otter AI', url: 'https://otter.ai/' },
+        { name: 'D-ID Video', url: 'https://www.d-id.com/' }
+      ]
+    },
+    // ... (English Company same as before)
+    company: {
+      title: 'Company Introduction — MediaTek',
+      heroHeadline: 'Leading the world with advanced smartphone chip technologies.',
+      heroSub: 'MediaTek stands at the forefront of mobile chip innovation, continuously redefining performance and efficiency standards.',
+      overviewTitle: 'Company Overview',
+      overviewText: 'MediaTek is one of the world’s leading providers of wireless communication and smart device chip solutions, with a strong presence in the smartphone market. Through highly integrated SoC designs, the company supports diverse global brands and market needs.',
+      coreValues: [
+        { title: 'Innovation', desc: 'Continuously invest in advanced manufacturing processes, AI, and mobile communication technologies to drive the long-term evolution of chip performance, focusing on future application scenarios rather than a single product generation.' },
+        { title: 'Co-opetitive', desc: 'Balance standard-setting, supply chain coordination, and market expansion by integrating the dynamic relationship between competition and cooperation within the highly competitive semiconductor industry.' },
+        { title: 'Value-Net', desc: 'Value strategic positioning within a value net that includes foundries, end brands, and distribution channels; align supplier capabilities with customer demands to optimize cost and time-to-market.' }
+      ],
+      buTitle: 'Business Units & Strategic Focus',
+      buOverview: 'MediaTek operates a globally scaled and diversified chip portfolio spanning mobile communications, smart devices, and connectivity technologies, enabling strategic flexibility.',
+      buSmartphoneTitle: 'Smartphone BU (Business Unit)',
+      buSmartphoneDesc: 'Serving as the company\'s core competitive engine, it drives technical cadence and economies of scale. With the Dimensity series at its core, it provides comprehensive coverage of the smartphone market, ranging from flagship to mainstream segments.',
+      otherBusTitle: 'Other Business Units',
+      otherBus: [
+        { name: 'Smart Home & TV', desc: 'Chip solutions for smart TVs and home entertainment systems' },
+        { name: 'Internet of Things (IoT)', desc: 'Industrial and consumer applications, strengthening edge computing' },
+        { name: 'Connectivity', desc: 'Wi-Fi and Bluetooth technologies expanding cross-device value' }
+      ],
+      cta: 'Explore MediaTek’s smartphone chip technologies and discover how they shape the future of mobile devices.',
+      links: {
+        web: 'Official Website',
+        stock: 'Stock Info (2454.TW)'
+      }
+    },
+    // ... (English Job same as before)
+    job: {
+      title: 'Job Description',
+      subtitle: 'Join the top team, define future communication',
+      position: 'Product Marketing Manager (PMM) – Smartphone',
+      location: 'Hsinchu, Taiwan | Full-time',
+      apply: 'Apply Now',
+      jobOverviewTitle: 'Job Overview',
+      jobOverview: 'The Smartphone Product Marketing Manager (PMM) is responsible for driving the success of MediaTek’s smartphone SoC product portfolio, including the Dimensity 5G and Helio 4G platforms. This role combines deep technical product understanding, Go-to-Market (GTM) execution, and cross-functional collaboration to empower global Android OEM partners and strengthen MediaTek’s market position.',
+      descTitle: 'Key Responsibilities',
+      descGroups: [
+        {
+          title: 'Product and Technical Ownership',
+          points: [
+            'Responsible for product planning, marketing promotion, and project design-in of smartphone SoCs.',
+            'Maintain a deep understanding of Dimensity and Helio platforms, focusing on advantages in AI, imaging, gaming, connectivity, and power efficiency.',
+            'Support OEM customers in understanding product differentiation and application scenarios across different market segments.'
+          ]
+        },
+        {
+          title: 'Go-to-Market (GTM) Strategy',
+          points: [
+            'Define and execute product launch strategies, including positioning, pricing, packaging, and channel strategies.',
+            'Manage end-to-end marketing campaigns and product launch execution across multiple regions.',
+            'Translate product features into clear customer and business value propositions.'
+          ]
+        },
+        {
+          title: 'Market Intelligence and Competitive Analysis',
+          points: [
+            'Conduct market analysis covering market size, customer segmentation, and buyer pain points.',
+            'Develop competitive analysis and positioning to support the development of product and business strategies.'
+          ]
+        },
+        {
+          title: 'Cross-functional Collaboration',
+          points: [
+            'Work closely with engineering, product development, sales, operations, finance, and legal teams.',
+            'Manage customer relationships and maintain effective communication and collaboration.',
+            'Provide sales and customer-facing teams with presentations, sales collateral, training, and FAQs.'
+          ]
+        },
+        {
+          title: 'Product Roadmap and Execution',
+          points: [
+            'Plan and manage the product roadmap and associated marketing and product management activities.',
+            'Coordinate with cross-functional teams to execute product plans and achieve business and financial goals.'
+          ]
+        }
+      ],
+      compTitle: 'Learning, Development & Benefits',
+      salary: 'Reference range: ≥ TWD 40,000 per month',
+      benefitsList: [
+        {
+          title: 'Learning and Development',
+          items: ['Structured training systems and clear learning roadmaps.', 'Diverse learning resources (On-the-Job Training, external courses).', 'Knowledge sharing and research incentive mechanisms.']
+        },
+        {
+          title: 'Employee Benefits & Wellness',
+          items: ['Physical & Mental Well-being: Fitness facilities and stress-relief services.', 'Enriched Lifestyle: Arts and cultural activities, travel consulting.', 'Community & Relationships: Family support and social welfare initiatives.', 'Personalized Services: Ticket booking services and daily life assistance.']
+        }
+      ],
+      ksaTitle: 'Competency (KSA)',
+      ksa: {
+        knowledge: {
+            title: 'KNOWLEDGE',
+            tags: ['Electrical Engineering', 'Computer Science', 'Business'],
+            points: [
+                'Educational background in Electrical Engineering, Computer Science, Business, or related fields.',
+                'In-depth understanding of the smartphone and consumer electronics industries (including 5G/4G SoCs).',
+                'Familiarity with GTM (Go-to-Market) processes, market analysis, and competitive analysis.'
+            ]
+        },
+        skill: {
+            title: 'SKILLS',
+            tags: ['English Fluency', 'Customer Insight'],
+            points: [
+                'Ability to translate complex technologies into clear market messages and value propositions.',
+                'Strong capabilities in data interpretation, customer insight, and competitive dynamics analysis.',
+                'Fluent in English communication (listening, speaking, reading, and writing).'
+            ]
+        },
+        attitude: {
+            title: 'ATTITUDE',
+            tags: ['Cross-functional Collaboration', 'Fast-paced & Adaptable'],
+            points: [
+                'Self-motivated and result-oriented, with a strong sense of ownership over product and market outcomes.',
+                'Collaborative spirit with the ability to work effectively with cross-functional and global teams.',
+                'Highly adaptable and willing to learn in a fast-paced, technology-driven environment.'
+            ]
+        }
+      },
+      termTitle: 'Terminology Flashcards',
+      terms: [
+        { term: 'Project Design-in', def: 'Customer evaluates and integrates MediaTek’s chipset during development.' },
+        { term: 'Project Design-win', def: 'Customer officially selects the solution for mass production.' },
+        { term: 'Roadmap', def: 'Long-term planning of specs, performance, timelines, and positioning.' },
+        { term: 'NTN / NPU / zRAM / SLC', def: 'Key chipset technologies (Non-Terrestrial Network, Neural Processing Unit, etc.).' }
+      ]
+    },
+    market: {
+      title: 'Market Analysis',
+      subtitle: 'A Multidimensional Analysis through the Lens of Market Commonality and Resource Similarity.',
+      resourceTitle: 'Resource Configuration',
+      tangibleTitle: 'Tangible Resources',
+      intangibleTitle: 'Intangible Resources',
+      tangiblePoints: [
+        'SoC Product Portfolio: Dimensity covers 5G segments from entry-level to flagship; Helio targets the 4G market.',
+        'R&D and Design Capabilities: Competitive design expertise in multi-core CPU, GPU, NPU, and integrated Modems.',
+        'Fabless Model: Close collaboration with foundries (such as TSMC).'
+      ],
+      intangiblePoints: [
+        'Brand Advantage: Strong brand equity in the cost-to-performance (value-driven) smartphone market.',
+        'AI & Multimedia IP: Proprietary IPs that enhance camera, gaming, and user experience.',
+        'OEM Partnerships: Extensive global partnerships with Android smartphone brands.',
+        'Ecosystem Adoption: Widespread adoption across global Android device models.'
+      ],
+      matrixTitle: 'Competitor Strategic Positioning Matrix',
+      matrixX: 'Resource Similarity',
+      matrixY: 'Market Commonality', // English uses simple string
+      competitorsList: [
+        {
+          id: 'qualcomm',
+          name: 'Qualcomm',
+          mc: 'High',
+          rs: 'High-Medium',
+          desc: 'MC: High RS: High-Medium Direct competition across all price segments. Both parties design complex ARM-based SoCs. While Qualcomm leads in flagship performance and Modem technology, MediaTek is highly aggressive in power efficiency and cost.',
+          analysis: 'Direct competition across all price segments. Both parties design complex ARM-based SoCs. While Qualcomm leads in flagship performance and Modem technology, MediaTek is highly aggressive in power efficiency and cost.',
+          color: 'bg-red-500'
+        },
+        {
+          id: 'samsung',
+          name: 'Samsung LSI',
+          mc: 'Medium',
+          rs: 'Medium',
+          desc: 'Exynos Series',
+          analysis: 'Moderate market overlap. Competition primarily exists in the mid-range Android phone market, but with different strategies. MediaTek relies on efficient outsourcing, whereas Samsung pursues vertical integration mainly targeted at its own Galaxy devices.',
+          color: 'bg-blue-500'
+        },
+        {
+          id: 'unisoc',
+          name: 'UNISOC',
+          mc: 'Medium',
+          rs: 'Medium-Low',
+          desc: 'T-series / Entry 5G',
+          analysis: 'Overlap in the budget market. UNISOC focuses on cost-optimized entry-level and 4G markets. MediaTek far surpasses them in terms of global OEM partnerships and brand recognition.',
+          color: 'bg-purple-500'
+        },
+        {
+          id: 'apple',
+          name: 'Apple',
+          mc: 'Low',
+          rs: 'Low',
+          desc: 'A-Series Silicon',
+          analysis: 'Extremely low direct competition. Apple chips are used exclusively for iPhones (iOS ecosystem), featuring highly closed hardware and software integration, which differs fundamentally from MediaTek’s broad Android strategy.',
+          color: 'bg-gray-500'
+        }
+      ],
+      termTitle: 'Market Key Concepts',
+      terms: [
+          { term: 'Tangible Resources', def: 'Tangible resources refer to physical or financial assets that can be seen, measured, and recorded on a firm’s balance sheet, typically with clear market value. Common Types: Financial resources (cash, stocks, bonds), Physical assets (factories, machinery), Technological assets (IT infrastructure).' },
+          { term: 'Intangible Resources', def: 'Intangible resources are non-physical assets that are difficult to measure directly but enable firms to create value and sustain competitive advantage. Common Types: Brand image and goodwill, Patents, trademarks, and copyrights, Organizational culture and managerial capabilities.' },
+          { term: 'Market Commonality', def: 'Market commonality refers to the extent to which two or more firms overlap in the same product markets or geographic markets.' },
+          { term: 'Resource Similarity', def: 'Resource similarity refers to the degree to which competing firms possess similar resource structures, capabilities, and strategic assets.' }
+      ],
+      valueNetTitle: 'Value Net - Click nodes for details',
+      clickDetails: 'Click for details',
+      vnData: [
+        {
+          id: 'SUPPLIER',
+          category: 'SUPPLIER',
+          icon: <Box className="w-5 h-5" />,
+          color: 'border-blue-500 bg-blue-500/10',
+          partners: [
+            { name: 'IP Providers', details: 'Arm Holdings: Provides CPU/GPU architecture licenses, forming the core components of mobile chipsets.' },
+            { name: 'EDA Tools', details: 'Cadence & Synopsys: Provide chip design software and IP licenses, boosting 2nm design productivity (by around 30%) and accelerating verification speed.' },
+            { name: 'Foundry', details: 'TSMC (TSMC): The sole advanced-process partner (3nm/2nm), responsible for flagship chip manufacturing.' }
+          ],
+          valueProvided: 'Through shipments reaching 2 billion devices, MediaTek expands Arm’s market penetration; feedback data also helps Cadence optimize and improve its design tools.'
+        },
+        {
+          id: 'CUSTOMER',
+          category: 'CUSTOMER',
+          icon: <Users className="w-5 h-5" />,
+          color: 'border-green-500 bg-green-500/10',
+          partners: [
+            { name: 'Smartphone OEMs', details: 'Huawei, OPPO, Vivo, Xiaomi, Realme. 30% 5G Market Share.' }
+          ],
+          valueProvided: 'Price advantage through high performance at low cost; strong performance and efficiency (the Dimensity 9500 reduces power consumption by 37%); and support for customers to rapidly capture mid- to low-end segments and emerging markets such as Latin America, the Middle East, and Africa.'
+        },
+        {
+          id: 'COMPETITOR',
+          category: 'COMPETITOR',
+          icon: <ShieldCheck className="w-5 h-5" />,
+          color: 'border-red-500 bg-red-500/10',
+          partners: [
+            { name: 'Qualcomm', details: 'Largest competitor. Snapdragon is strong in flagship and AI segments, but faces pricing pressure from MediaTek in the mid-range market.' },
+            { name: 'UNISOC', details: 'A key competitor in China’s mid- to low-end 5G market (T8300), characterized by intense price competition, and already integrated into Xiaomi’s Redmi supply chain.' }
+          ],
+          valueProvided: 'Qualcomm pushes MediaTek to move further into high-end and AI-driven development; UNISOC forces MediaTek to defend its market share in the mid- to low-end segments.'
+        },
+        {
+          id: 'COMPLEMENTOR',
+          category: 'COMPLEMENTOR',
+          icon: <Factory className="w-5 h-5" />,
+          color: 'border-purple-500 bg-purple-500/10',
+          partners: [
+            { name: 'TSMC (Taiwan Semiconductor Manufacturing Company)', details: 'Core partner. Provides 3nm N3P process technology and CoWoS advanced packaging, enabling designs to be translated into high-performance physical chips.' },
+            { name: 'ASE (Advanced Semiconductor Engineering)', details: 'Packaging accelerator. Provides FC-BGA and advanced packaging services, accelerating time-to-market.' },
+            { name: 'KYEC (King Yuan Electronics)', details: 'Quality gatekeeper. Responsible for high-complexity chip testing to ensure yield rates and stability.' }
+          ],
+          valueProvided: 'MediaTek’s annual shipment volume of 1 billion chips provides complementors with stable revenue streams and high capacity utilization; joint validation of new technologies (e.g., CoWoS) helps reduce R&D risk.'
+        }
+      ]
+    },
+    // ... (English QA)
+    qa: {
+      title: 'FAQ & Interactive Q&A',
+      subtitle: 'Questions? Leave a message and we will reply instantly!',
+      submit: 'Submit',
+      reportIssue: 'Report Issue',
+      faqTitle: 'Frequently Asked Questions (FAQ)',
+      faqs: [
+        {
+          q: 'Why did MediaTek choose to outsource manufacturing, packaging, and testing?',
+          a: 'MediaTek chose to outsource wafer manufacturing, packaging and testing to focus on its core competitiveness - IC design. While avoiding high capital investment and risks, leveraging the technology and scale effects of professional foundries, and maintaining production flexibility. Such an outsourcing strategy has helped MediaTek maintain its advantages in capital, risk management, technological innovation and market response speed.'
+        },
+        {
+          q: 'Besides mobile phone chips, what other business units does MediaTek have?',
+          a: 'In addition to mobile phone chips, MediaTek also produces chips for home entertainment (smart TVs, set-top boxes), wireless communications, the Internet of Things (IoT), automotive electronics, and the AI ​​server/data center ASIC chips that have been the mainstream development in recent years.'
+        },
+        {
+          q: 'What are the English proficiency requirements for the PMM position?',
+          a: 'PMM requires developing global market strategies, collaborating and communicating with international teams (such as those in the US, India, and Japan), coordinating multinational projects, and writing reports and presentations in English. Therefore, we expect job seekers to have excellent oral communication and professional writing skills, and be able to handle international meetings and documents fluently.'
+        },
+        {
+          q: 'What is a mobile phone chip?',
+          a: 'The mobile phone chip is the brain and heart of the mobile phone, integrating multiple cores such as CPU, GPU, NPU (AI processor), ISP (image processing unit), and 5G modem, which are responsible for computing, graphics rendering, AI tasks, photography, and networking, ensuring that the mobile phone runs smoothly and can quickly support various functions.'
+        },
+        {
+          q: 'Why is MediaTek\'s pricing lower than Qualcomm\'s?',
+          a: 'MediaTek\'s mobile chips (such as the Dimensity series) are priced about 50% lower than Qualcomm\'s Snapdragon chips, primarily due to its R&D strategy and economies of scale, which benefits mobile phone manufacturers. MediaTek relies on Arm standard CPU/GPU designs, eliminating the need for substantial investment in custom cores and significantly reducing R&D costs. Its strategy focuses on cost-effectiveness, avoiding Qualcomm\'s patent fees and brand premium, attracting mid-to-high-end smartphone manufacturers like Xiaomi and OPPO, expanding its market share, and amortizing fixed costs with annual chip shipments exceeding 1 billion units, thus strengthening pricing competitiveness. Profits come from high volume rather than high unit price, achieving economies of scale.'
+        }
+      ],
+      quizTitle: 'Quiz Challenge',
+      quizzes: [
+        {
+          category: 'Company',
+          question: 'If MediaTek\'s core focus could be summarized in one tech area, what would it be?',
+          options: [
+            { text: 'A. Cloud Computing & Data Centers', isCorrect: false },
+            { text: 'B. Smartphone Chip Technology', isCorrect: true },
+            { text: 'C. Automotive Electronic Control Chips', isCorrect: false }
+          ],
+          explanation: 'Explanation: The entire company introduction describes scenarios starting from smartphones, discussing performance, efficiency, and mobile computing applications, without focusing the main axis on data centers or automotive systems.'
+        },
+        {
+            category: 'Company',
+            question: 'What does "standing at the forefront of innovation" mentioned in the introduction refer to?',
+            options: [
+              { text: 'A. Mobile Chips', isCorrect: true },
+              { text: 'B. Software Platforms', isCorrect: false },
+              { text: 'C. Semiconductor Equipment Manufacturing', isCorrect: false }
+            ],
+            explanation: 'Explanation: "Forefront of innovation" in the text appears alongside mobile devices and chip technology, semantically emphasizing the evolution of mobile chips themselves, rather than platforms or manufacturing ends.'
+        },
+        {
+          category: 'Company',
+          question: 'From an overall positioning perspective, which company role does MediaTek best resemble?',
+          options: [
+            { text: 'A. Providing OS and Application Services', isCorrect: false },
+            { text: 'B. Providing Wireless Communication and Smart Device Chip Solutions', isCorrect: true },
+            { text: 'C. Providing Cloud Infrastructure Services', isCorrect: false }
+          ],
+          explanation: 'Explanation: The company overview repeatedly mentions chips, communications, and integrated solutions, indicating MediaTek\'s position is at the hardware and system level, not software or cloud services.'
+        },
+        {
+            category: 'Company',
+            question: 'Which description best fits MediaTek\'s approach to SoC design?',
+            options: [
+              { text: 'A. Focusing on single-function modular design', isCorrect: false },
+              { text: 'B. Emphasizing high integration to meet diverse market needs', isCorrect: true },
+              { text: 'C. Primarily low-volume, high-customization products', isCorrect: false }
+            ],
+            explanation: 'Explanation: The introduction explicitly points out "highly integrated" and "diverse markets," indicating the goal of SoC design is universality and scale, rather than single-use or low-volume customization.'
+        },
+        {
+            category: 'Company',
+            question: 'In terms of industry interaction description, which perspective does MediaTek adopt?',
+            options: [
+              { text: 'A. Viewing other vendors purely as competitors', isCorrect: false },
+              { text: 'B. Only emphasizing cooperative relationships with partners', isCorrect: false },
+              { text: 'C. Both competitive and cooperative relationships exist simultaneously', isCorrect: true }
+            ],
+            explanation: 'Explanation: The company introduction specifically uses the concept of "co-opetitive," explaining that MediaTek operates in the industry not just by competing or cooperating, but with both coexisting.'
+        },
+        {
+          category: 'Job Details',
+          question: 'Based on the job content, what category of products is this role primarily responsible for?',
+          options: [
+            { text: 'A. IoT and Smart Home Chips', isCorrect: false },
+            { text: 'B. 5G Flagship Smartphone Chips', isCorrect: true },
+            { text: 'C. Wireless Connectivity and Wi-Fi Modules', isCorrect: false }
+          ],
+          explanation: 'Explanation: The job description directly points to the Smartphone BU and 5G flagship product lines, showing this role focuses on high-end smartphone chips.'
+        },
+        {
+            category: 'Job Details',
+            question: 'Which stage of the product lifecycle does this role\'s involvement most closely match?',
+            options: [
+              { text: 'A. From manufacturing to shipping', isCorrect: false },
+              { text: 'B. From spec definition to Go-to-Market (GTM)', isCorrect: true },
+              { text: 'C. From marketing planning to brand communication', isCorrect: false }
+            ],
+            explanation: 'Explanation: The job content clearly mentions spec definition and GTM, meaning this role spans product planning and market introduction, not manufacturing or pure marketing.'
+        },
+        {
+            category: 'Job Details',
+            question: 'In the market analysis section, which competitors are specifically named as needing attention?',
+            options: [
+              { text: 'A. Samsung, Sony', isCorrect: false },
+              { text: 'B. Qualcomm, Apple', isCorrect: true },
+              { text: 'C. Google, Microsoft', isCorrect: false }
+            ],
+            explanation: 'Explanation: The job description explicitly lists Qualcomm and Apple, indicating these two are viewed as the most critical rivals in the Smartphone SoC market.'
+        },
+        {
+          category: 'Market Analysis',
+          question: 'In the classification of resource configuration, which item belongs to "tangible, directly allocable" resources?',
+          options: [
+            { text: 'A. OEM Partnerships', isCorrect: false },
+            { text: 'B. AI and Multimedia IP', isCorrect: false },
+            { text: 'C. SoC Product Portfolio', isCorrect: true }
+          ],
+          explanation: 'Explanation: The SoC product itself is a concretely existing, manageable resource, thus classified as a tangible resource, rather than a relationship or intellectual property.'
+        },
+        {
+            category: 'Market Analysis',
+            question: 'Which market does the Helio series primarily correspond to in the overall product configuration?',
+            options: [
+              { text: 'A. 5G Flagship Market', isCorrect: false },
+              { text: 'B. 5G Entry-to-Flagship', isCorrect: false },
+              { text: 'C. 4G Market', isCorrect: true }
+            ],
+            explanation: 'Explanation: The analysis clearly links the Helio series with the 4G market, distinguishing it from other product lines focused on 5G.'
+        },
+        {
+            category: 'Market Analysis',
+            question: 'Which of the following fits the characteristic of "Intangible Resources"?',
+            options: [
+              { text: 'A. Fabless Model', isCorrect: false },
+              { text: 'B. Brand Advantage (Cost-to-Performance)', isCorrect: true },
+              { text: 'C. Multi-core CPU, GPU, NPU Integration Capability', isCorrect: false }
+            ],
+            explanation: 'Explanation: Brand image and cost-performance ratio belong to advantages at the market perception level, cannot be directly quantified, and are thus classified as intangible resources.'
+        },
+        {
+            category: 'Market Analysis',
+            question: 'What is the role of OPPO, Vivo, and Xiaomi in the Value Net?',
+            options: [
+              { text: 'A. Competitors', isCorrect: false },
+              { text: 'B. Customers', isCorrect: true },
+              { text: 'C. Suppliers', isCorrect: false }
+            ],
+            explanation: 'Explanation: These brands are placed in the position of end adopters in the value net, representing their role as customers using MediaTek chips.'
+        },
+        {
+            category: 'Market Analysis',
+            question: 'How are TSMC, ARM, and Google positioned in the Value Net?',
+            options: [
+              { text: 'A. Competitors', isCorrect: false },
+              { text: 'B. Suppliers', isCorrect: false },
+              { text: 'C. Complementors', isCorrect: true }
+            ],
+            explanation: 'Explanation: The processes, IPs, or platforms provided by these companies can enhance the overall value of MediaTek products, so they are viewed as complementors.'
+        },
+        {
+            category: 'Market Analysis',
+            question: 'What is the main role of IP Providers and EDA Tools in the Value Net?',
+            options: [
+              { text: 'A. Customers', isCorrect: false },
+              { text: 'B. Suppliers', isCorrect: true },
+              { text: 'C. Complementors', isCorrect: false }
+            ],
+            explanation: 'Explanation: IP and EDA tools are indispensable input items for chip design, thus classified as suppliers in the value net.'
+        }
+      ]
+    }
+  }
+};
+
+// --- Components ---
+const Navbar = ({ 
+  lang, 
+  setLang, 
+  page, 
+  setPage 
+}: { 
+  lang: Lang, 
+  setLang: (l: Lang) => void, 
+  page: Page, 
+  setPage: (p: Page) => void 
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const t = content[lang].nav;
+
+  const navItems = [
+    { name: t.team, id: 'team' as Page, icon: <Users size={18} /> },
+    { name: t.company, id: 'company' as Page, icon: <Briefcase size={18} /> },
+    { name: t.job, id: 'job' as Page, icon: <Award size={18} /> },
+    { name: t.market, id: 'market' as Page, icon: <TrendingUp size={18} /> },
+    { name: t.qa, id: 'qa' as Page, icon: <MessageCircle size={18} /> },
+  ];
+
+  return (
+    <nav className="fixed top-0 w-full z-50 bg-slate-950/80 backdrop-blur-md border-b border-slate-800 shadow-lg transition-all duration-300">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-20">
+          <button onClick={() => setPage('home')} className="flex items-center space-x-3 group focus:outline-none">
+            <div className="w-10 h-10 rounded-lg overflow-hidden bg-white/10 p-1 border border-orange-500/30 group-hover:border-orange-500 transition-colors">
+                 <img src="https://lh3.googleusercontent.com/d/1soCTGTOnOr9vGknGggecD9m4A50nEdjM" alt="Logo" className="w-full h-full object-contain" />
+            </div>
+            <span className="text-white font-bold text-xl tracking-wider group-hover:text-orange-400 transition-colors">MDK<span className="text-orange-500">.Strategy</span></span>
+          </button>
+          
+          <div className="hidden md:flex items-center space-x-6">
+            {page !== 'home' && (
+              <div className="flex items-baseline space-x-2 mr-6">
+                {navItems.map((item) => (
+                  <button key={item.id} onClick={() => setPage(item.id)} className={`flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-all ${page === item.id ? 'text-white bg-slate-800 border border-slate-700' : 'text-gray-400 hover:text-orange-400 hover:bg-slate-900'}`}>
+                    {item.icon} {item.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')} className="flex items-center gap-2 px-4 py-2 rounded-full border border-slate-700 bg-slate-900 text-gray-300 hover:border-orange-500 hover:text-white transition-all text-sm">
+              <Globe size={16} /> {content[lang].nav.langLabel}
+            </button>
+          </div>
+          
+          <div className="-mr-2 flex md:hidden gap-4 items-center">
+            <button onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')} className="p-2 rounded-md text-gray-400 hover:text-white flex items-center gap-1">
+                <Globe size={16} /> <span className="text-sm font-medium">{content[lang].nav.langLabel}</span>
+            </button>
+            {page !== 'home' && (
+              <button onClick={() => setIsOpen(!isOpen)} className="inline-flex items-center justify-center p-2 rounded-md text-gray-400 hover:text-white hover:bg-slate-800 focus:outline-none">
+                {isOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      {isOpen && page !== 'home' && (
+        <div className="md:hidden bg-slate-900 border-b border-slate-800 animate-fade-in-down">
+          <div className="px-2 pt-2 pb-3 space-y-1 sm:px-3">
+            {navItems.map((item) => (
+              <button key={item.id} onClick={() => { setPage(item.id); setIsOpen(false); }} className={`flex items-center gap-3 block px-3 py-3 rounded-md text-base font-medium w-full text-left ${page === item.id ? 'bg-slate-800 text-orange-400' : 'text-gray-300 hover:text-orange-500'}`}>
+                {item.icon} {item.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </nav>
+  );
+};
+
+const HomePage = ({ lang, setPage }: { lang: Lang, setPage: (p: Page) => void }) => {
+  const t = content[lang];
+  const menuCards = [
+    { id: 'team', icon: <Users className="w-8 h-8"/>, title: t.nav.team, desc: 'Motivation & 4 Members', color: 'from-blue-600 to-cyan-500' },
+    { id: 'company', icon: <Briefcase className="w-8 h-8"/>, title: t.nav.company, desc: 'MediaTek & Smartphone BU', color: 'from-orange-600 to-red-500' },
+    { id: 'job', icon: <Award className="w-8 h-8"/>, title: t.nav.job, desc: 'PMM Role & KSA', color: 'from-purple-600 to-pink-500' },
+    { id: 'market', icon: <TrendingUp className="w-8 h-8"/>, title: t.nav.market, desc: 'MC-RS & Value Net', color: 'from-emerald-600 to-green-500' },
+    { id: 'qa', icon: <MessageCircle className="w-8 h-8"/>, title: t.nav.qa, desc: 'Quiz & FAQ', color: 'from-amber-500 to-yellow-500' },
+  ];
+  return (
+    <div className="min-h-screen flex flex-col justify-center items-center pt-20 px-4 relative overflow-hidden bg-slate-950">
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-slate-800 via-slate-950 to-black opacity-80 z-0"></div>
+      <div className="absolute w-[500px] h-[500px] bg-orange-600/10 rounded-full blur-[100px] top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-0 animate-pulse-slow"></div>
+      <div className="relative z-10 text-center max-w-4xl mx-auto mb-12">
+        <div className="inline-flex items-center px-4 py-1.5 rounded-full border border-orange-500/30 bg-orange-500/10 text-orange-400 text-sm font-semibold mb-8 animate-fade-in-up">
+          <span className="flex h-2 w-2 rounded-full bg-orange-500 mr-2 animate-ping"></span> {t.home.tagline}
+        </div>
+        <h1 className="text-5xl md:text-7xl font-extrabold text-white tracking-tight mb-6 animate-fade-in-up delay-100 leading-tight">
+          MediaTek <br/>
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 via-amber-500 to-yellow-500">
+            {t.home.title}
+          </span>
+        </h1>
+        <p className="text-xl text-gray-400 max-w-2xl mx-auto animate-fade-in-up delay-200">{t.home.subtitle}</p>
+      </div>
+      <div className="relative z-10 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 max-w-7xl w-full px-4 animate-fade-in-up delay-300">
+        {menuCards.map((card) => (
+          <button key={card.id} onClick={() => setPage(card.id as Page)} className="group relative h-48 rounded-2xl bg-slate-900/50 border border-slate-800 backdrop-blur-sm p-6 flex flex-col items-center justify-center text-center transition-all duration-300 hover:scale-105 hover:bg-slate-800 hover:border-slate-600 hover:shadow-2xl overflow-hidden">
+            <div className={`absolute inset-0 bg-gradient-to-br ${card.color} opacity-0 group-hover:opacity-10 transition-opacity duration-300`}></div>
+            <div className={`p-4 rounded-full bg-slate-800 mb-4 group-hover:scale-110 transition-transform duration-300 text-white`}>{card.icon}</div>
+            <h3 className="text-lg font-bold text-white mb-1">{card.title}</h3>
+            <p className="text-xs text-gray-400">{card.desc}</p>
+            <div className="absolute bottom-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity duration-300"><ArrowRight className="w-5 h-5 text-white/50" /></div>
+          </button>
+        ))}
+      </div>
+      <div className="mt-16 text-xs text-slate-600 font-mono animate-fade-in">SYSTEM READY // MEDIA_TEK_PROJECT_V2.0</div>
+    </div>
+  );
+};
+
+const VideoModal = ({ videoId, onClose }: { videoId: string | null, onClose: () => void }) => {
+  if (!videoId) return null;
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+      <div className="relative w-full max-w-4xl bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 shadow-2xl">
+        <button onClick={onClose} className="absolute top-4 right-4 z-10 p-2 bg-slate-800/80 rounded-full text-white hover:bg-red-500 transition-colors"><X className="w-6 h-6" /></button>
+        <div className="aspect-video w-full"><iframe width="100%" height="100%" src={`https://www.youtube.com/embed/${videoId}?autoplay=1`} title="YouTube video player" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen></iframe></div>
+      </div>
+      <div className="absolute inset-0 -z-10" onClick={onClose}></div>
+    </div>
+  );
+};
+
+const Flashcard = ({ term, def }: { term: string, def: string }) => {
+  const [isFlipped, setIsFlipped] = useState(false);
+  return (
+    <div className="group perspective-1000 w-full h-40 cursor-pointer" onClick={() => setIsFlipped(!isFlipped)}>
+      <div className="relative w-full h-full transition-transform duration-500 transform-style-3d" style={{ transformStyle: 'preserve-3d', transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}>
+        <div className="absolute inset-0 w-full h-full bg-slate-800 rounded-xl border border-slate-600 flex flex-col items-center justify-center p-4 backface-hidden shadow-lg group-hover:border-orange-500/50 transition-colors" style={{ backfaceVisibility: 'hidden' }}>
+           <h5 className="text-xl font-bold text-white text-center text-sm sm:text-base leading-tight">{term}</h5>
+           <p className="text-xs text-gray-500 mt-2 flex items-center gap-1"><RotateCcw className="w-3 h-3" /> 點擊翻轉 (Tap to flip)</p>
+        </div>
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-orange-600 to-amber-700 rounded-xl border border-orange-500 flex flex-col items-center justify-center p-4 backface-hidden shadow-xl" style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}>
+           <p className="text-white text-center font-medium leading-relaxed text-sm sm:text-base overflow-y-auto max-h-full scrollbar-thin">{def}</p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const TeamSection = ({ lang }: { lang: Lang }) => {
+  const t = content[lang].team;
+  const [expandedMember, setExpandedMember] = useState<number | null>(null);
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 animate-fade-in relative">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="lg:col-span-1">
+          <div className="bg-slate-800/80 backdrop-blur p-8 rounded-3xl border border-slate-700 shadow-xl hover:border-orange-500/50 transition-all duration-300 hover:shadow-2xl sticky top-24 group">
+            <div className="flex justify-center mb-6 w-full">
+                 <img 
+                    src="https://lh3.googleusercontent.com/d/1soCTGTOnOr9vGknGggecD9m4A50nEdjM" 
+                    alt="MediaTek Project Logo" 
+                    className="w-full max-w-[600px] h-auto object-contain rounded-lg shadow-2xl border border-orange-500/30 bg-white/5 p-2 transform group-hover:scale-[1.02] transition-transform duration-500"
+                 />
+            </div>
+            <h3 className="text-2xl font-bold text-orange-400 mb-6 flex items-center gap-2 relative z-10">
+              <Target className="w-6 h-6" /> {t.motivationTitle}
+            </h3>
+            <p className="text-gray-300 leading-relaxed text-left relative z-10">
+              {t.motivationText}
+            </p>
+          </div>
+        </div>
+        <div className="lg:col-span-2 grid grid-cols-1 gap-4">
+            {t.members.map((member, i) => (
+              <div key={i} className={`bg-slate-800/60 rounded-2xl border border-slate-700 overflow-hidden transition-all duration-300 hover:border-orange-500 ${expandedMember === i ? 'bg-slate-800 ring-2 ring-orange-500/30' : 'hover:bg-slate-750'}`} onClick={() => setExpandedMember(expandedMember === i ? null : i)}>
+                <div className="p-6 flex flex-col md:flex-row gap-6 cursor-pointer">
+                    <div className="flex flex-col items-center gap-3 flex-shrink-0">
+                        <img src={`https://lh3.googleusercontent.com/d/${member.imgId}`} alt={member.name} className={`w-20 h-20 rounded-full object-cover shadow-lg transition-transform border-2 border-slate-600 ${expandedMember === i ? 'border-orange-500 scale-105' : ''}`} />
+                        <a href={`https://youtu.be/${member.videoId}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="flex items-center gap-1 px-3 py-1 bg-red-600/90 hover:bg-red-700 text-white text-xs font-bold rounded-full transition-all shadow-md hover:scale-105"><Youtube className="w-3 h-3" /> YouTube</a>
+                    </div>
+                    <div className="flex-1 flex flex-col justify-center">
+                        <div className="flex justify-between items-start">
+                            <div>
+                                <h4 className="font-bold text-white text-xl flex items-center gap-2">{lang === 'zh' ? member.zhName : member.name}<span className="text-xs font-normal text-gray-500 bg-slate-900 px-2 py-0.5 rounded-full border border-slate-700">{member.age} yrs</span></h4>
+                                <div className="text-sm text-gray-400 flex items-center gap-1 mt-1"><GraduationCap className="w-3 h-3" /> {member.dept}</div>
+                            </div>
+                            <div className={`p-2 rounded-full bg-slate-700/50 text-gray-400 transition-transform duration-300 ${expandedMember === i ? 'rotate-180 bg-orange-500/20 text-orange-500' : ''}`}><ChevronDown className="w-5 h-5" /></div>
+                        </div>
+                        <div className="mt-2 text-sm text-gray-400 italic">{t.clickToExpand}</div>
+                    </div>
+                </div>
+                <div className={`px-6 pb-6 pt-0 transition-all duration-300 overflow-hidden ${expandedMember === i ? 'max-h-[800px] opacity-100' : 'max-h-0 opacity-0'}`}>
+                    <div className="pt-4 border-t border-slate-700 space-y-4">
+                         <div className="bg-slate-900/50 p-3 rounded-lg border-l-2 border-orange-500">
+                             <div className="text-xs text-orange-400 font-bold uppercase tracking-wider mb-1">{t.labels.future}</div>
+                             <div className="text-white font-medium">{member.future}</div>
+                             {member.futureDesc && <div className="text-xs text-gray-500 mt-1">{member.futureDesc}</div>}
+                         </div>
+                         <div className="grid md:grid-cols-2 gap-4 text-sm">
+                             <div><h5 className="font-bold text-gray-400 mb-2 flex items-center gap-1"><Sparkles className="w-3 h-3 text-yellow-500" /> {t.labels.hobby}</h5><p className="text-gray-300">{member.hobbies}</p></div>
+                             <div><h5 className="font-bold text-gray-400 mb-2 flex items-center gap-1"><CheckCircle2 className="w-3 h-3 text-green-500" /> {t.labels.exp}</h5><ul className="space-y-2">{Array.isArray(member.exp) ? member.exp.map((item: string, idx: number) => (<li key={idx} className="flex items-start gap-2 text-gray-300 text-xs"><span className="w-1.5 h-1.5 rounded-full bg-slate-500 mt-1.5 flex-shrink-0"></span><span>{item}</span></li>)) : <li className="text-gray-300 text-xs">{member.exp}</li>}</ul></div>
+                         </div>
+                    </div>
+                </div>
+              </div>
+            ))}
+        </div>
+      </div>
+       <div className="mt-20 pt-10 border-t border-slate-800">
+            <h4 className="text-center text-gray-400 font-bold mb-6 flex items-center justify-center gap-2">
+                <Wrench className="w-4 h-4" /> {t.aiToolsTitle}
+            </h4>
+            <div className="flex flex-wrap justify-center gap-4">
+                {t.aiTools.map((tool, idx) => (
+                    <a 
+                        key={idx} 
+                        href={tool.url !== '#' ? tool.url : undefined} 
+                        target={tool.url !== '#' ? "_blank" : undefined}
+                        rel="noopener noreferrer"
+                        className="px-4 py-2 bg-slate-900 rounded-full border border-slate-700 text-xs text-gray-300 hover:border-orange-500 hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
+                    >
+                        {tool.name}
+                        {tool.url !== '#' && <ExternalLink className="w-3 h-3 opacity-50" />}
+                    </a>
+                ))}
+            </div>
+        </div>
+    </div>
+  );
+};
+
+const CompanySection = ({ lang }: { lang: Lang }) => {
+  const t = content[lang].company;
+  const getIcon = (index: number) => { switch(index) { case 0: return <Lightbulb className="w-6 h-6 text-yellow-500" />; case 1: return <Network className="w-6 h-6 text-blue-500" />; case 2: return <Layers className="w-6 h-6 text-green-500" />; default: return <Cpu />; } }
+  const getBuIcon = (index: number) => { switch(index) { case 0: return <Tv className="w-5 h-5" />; case 1: return <Cpu className="w-5 h-5" />; case 2: return <Wifi className="w-5 h-5" />; default: return <Cpu />; } }
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 animate-fade-in space-y-16">
+        <div className="text-center max-w-4xl mx-auto">
+            <h2 className="text-4xl font-bold text-white mb-6 flex items-center justify-center gap-3"><span className="bg-orange-500/20 p-2 rounded-lg flex items-center justify-center animate-bounce-slow"><Briefcase className="text-orange-500 w-8 h-8" /></span>{t.title}</h2>
+            <h3 className="text-2xl font-semibold text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-amber-200 mb-4 animate-pulse-slow">{t.heroHeadline}</h3>
+            <p className="text-lg text-gray-400 leading-relaxed">{t.heroSub}</p>
+        </div>
+        <div className="grid lg:grid-cols-1 gap-12">
+            <div className="bg-slate-900/60 p-8 rounded-3xl border border-slate-700 hover:border-orange-500/30 transition-all duration-500 hover:shadow-2xl">
+                <div className="flex flex-col md:flex-row md:items-center justify-between mb-6 border-b border-slate-700 pb-4 gap-4">
+                    <h4 className="text-xl font-bold text-white">{t.overviewTitle}</h4>
+                    <div className="flex gap-3">
+                        <a href="https://www.mediatek.com/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-orange-600 text-white rounded-lg transition-all duration-300 text-sm font-medium border border-slate-600 hover:border-orange-500 shadow-lg hover:shadow-orange-500/50 group"><Globe2 className="w-4 h-4 group-hover:rotate-180 transition-transform duration-500" />{t.links?.web || 'Official Website'}</a>
+                        <a href="https://tw.stock.yahoo.com/quote/2454.TW" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-green-600 text-white rounded-lg transition-all duration-300 text-sm font-medium border border-slate-600 hover:border-green-500 shadow-lg hover:shadow-green-500/50 group"><BarChart3 className="w-4 h-4 group-hover:scale-110 transition-transform" />{t.links?.stock || 'Stock Info'}</a>
+                    </div>
+                </div>
+                <p className="text-gray-300 leading-relaxed mb-8">{t.overviewText}</p>
+                <div className="grid md:grid-cols-3 gap-6">
+                    {t.coreValues.map((val, idx) => (
+                        <div key={idx} className="bg-slate-800 p-6 rounded-2xl border border-slate-700 hover:border-orange-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-xl group">
+                            <div className="mb-4 bg-slate-900 w-12 h-12 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform duration-300 group-hover:bg-orange-500/10">{getIcon(idx)}</div>
+                            <h5 className="font-bold text-white text-lg mb-2">{val.title}</h5>
+                            <p className="text-sm text-gray-400 leading-relaxed">{val.desc}</p>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+        <div className="space-y-8">
+            <div className="text-center"><h2 className="text-3xl font-bold text-white mb-4">{t.buTitle}</h2><p className="text-gray-400 max-w-2xl mx-auto">{t.buOverview}</p></div>
+            <div className="grid lg:grid-cols-12 gap-8">
+                <div className="lg:col-span-7 bg-gradient-to-br from-slate-800 to-slate-900 p-8 rounded-3xl border-l-4 border-orange-500 shadow-xl relative overflow-hidden group hover:scale-[1.01] transition-transform duration-500">
+                     <div className="absolute top-0 right-0 p-32 bg-orange-500/5 rounded-full blur-3xl group-hover:bg-orange-500/10 transition-colors duration-500 animate-pulse-slow"></div>
+                     <div className="relative z-10">
+                        <div className="flex items-center gap-3 mb-4"><div className="p-2 bg-orange-500/20 rounded-lg"><Smartphone className="w-8 h-8 text-orange-500" /></div><h3 className="text-2xl font-bold text-white">{t.buSmartphoneTitle}</h3></div>
+                        <p className="text-gray-300 text-lg leading-relaxed mb-6">{t.buSmartphoneDesc}</p>
+                        <div className="inline-flex gap-2 flex-wrap">{['Dimensity 9400', '5G / 6G', 'Generative AI'].map((tag, i) => (<span key={i} className="px-3 py-1 bg-slate-950 rounded-lg text-orange-400 text-xs font-bold border border-orange-500/30 hover:bg-orange-500 hover:text-white transition-colors cursor-default">{tag}</span>))}</div>
+                     </div>
+                </div>
+                <div className="lg:col-span-5 space-y-4">
+                    <h4 className="text-gray-400 font-bold uppercase tracking-wider text-sm mb-2 ml-1">{t.otherBusTitle}</h4>
+                    {t.otherBus.map((bu, idx) => (
+                        <div key={idx} className="bg-slate-800/50 p-4 rounded-xl border border-slate-700 flex items-start gap-4 hover:bg-slate-800 hover:border-slate-500 transition-all duration-300 hover:translate-x-1 cursor-default">
+                            <div className="mt-1 p-2 bg-slate-700 rounded-lg text-gray-300">{getBuIcon(idx)}</div>
+                            <div><h5 className="font-bold text-white">{bu.name}</h5><p className="text-xs text-gray-400">{bu.desc}</p></div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+        <div className="bg-orange-600/10 rounded-2xl p-8 text-center border border-orange-500/20 relative overflow-hidden group hover:border-orange-500/50 transition-all duration-300">
+            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-orange-500/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000"></div>
+            <p className="text-orange-200 text-lg font-medium mb-0 relative z-10">{t.cta}</p>
+        </div>
+
+        {/* AI Industry Analyst Feature */}
+        <div className="mt-16">
+            <AIChatWidget 
+              title={lang === 'zh' ? "AI 產業分析師" : "AI Industry Analyst"}
+              subtitle={lang === 'zh' ? "詢問有關半導體趨勢與聯發科的產業定位" : "Ask about semiconductor trends and MediaTek's positioning"}
+              systemPrompt="You are an expert Semiconductor Industry Analyst specializing in MediaTek. You have access to deep knowledge about the smartphone SoC market, competitive landscape (Qualcomm, Apple, Samsung), and technology trends (5G, AI, 3nm process). Answer user questions professionally, using data and strategic insights where possible. Focus on MediaTek's 'Co-opetitive' strategy."
+              icon={<Terminal size={24} />}
+              initialMessage={lang === 'zh' ? "你好！我是您的 AI 產業分析師。您可以問我關於聯發科的財務表現、天璣晶片的市場競爭力，或是全球半導體供應鏈的動態。" : "Hello! I am your AI Industry Analyst. Ask me about MediaTek's financial outlook, Dimensity's competitiveness, or global supply chain dynamics."}
+              placeholder={lang === 'zh' ? "例如：聯發科在旗艦手機市場的機會是什麼？" : "Ex: What is MediaTek's opportunity in the flagship market?"}
+            />
+        </div>
+    </div>
+  );
+};
+
+const JobSection = ({ lang }: { lang: Lang }) => {
+  const t = content[lang].job;
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 animate-fade-in">
+        <div className="bg-slate-800/80 backdrop-blur rounded-3xl overflow-hidden border border-slate-700 shadow-2xl hover:border-orange-500/30 transition-all duration-500 hover:shadow-orange-500/20 hover:-translate-y-1">
+          <div className="bg-gradient-to-r from-orange-600 to-amber-700 px-8 py-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-6 relative overflow-hidden group">
+            <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-10"></div>
+            <div className="relative z-10">
+              <h3 className="text-3xl font-bold text-white">{t.position}</h3>
+              <p className="text-orange-100 mt-2 font-medium flex items-center gap-2"><span className="w-2 h-2 bg-white rounded-full block animate-pulse"></span> {t.location}</p>
+            </div>
+            <a href="https://www.104.com.tw/job/8b4gk?jobsource=joblist_search" target="_blank" rel="noopener noreferrer" className="relative z-10 bg-white text-orange-700 px-8 py-3 rounded-xl font-bold hover:bg-gray-100 transition-all shadow-lg transform hover:-translate-y-1 hover:shadow-xl hover:scale-105">{t.apply}</a>
+          </div>
+          <div className="p-8">
+            <div className="mb-10 bg-slate-900/50 p-6 rounded-2xl border border-slate-700 hover:bg-slate-800 transition-colors duration-300 hover:scale-[1.01]">
+                <h4 className="text-xl font-bold text-white mb-3 flex items-center gap-2"><FileText className="w-5 h-5 text-orange-500" /> {t.jobOverviewTitle}</h4>
+                <p className="text-gray-300 leading-relaxed">{t.jobOverview}</p>
+            </div>
+            <div className="grid lg:grid-cols-2 gap-12">
+                <div className="space-y-8">
+                    <h4 className="text-xl font-bold text-orange-400 flex items-center gap-2 border-b border-slate-700 pb-2"><BookOpen className="w-6 h-6" /> {t.descTitle}</h4>
+                    <div className="space-y-6">
+                        {t.descGroups.map((group, idx) => (
+                            <div key={idx} className="hover:pl-4 transition-all duration-300 border-l-2 border-transparent hover:border-orange-500">
+                                <h5 className="font-bold text-white mb-2">{group.title}</h5>
+                                <ul className="space-y-2">{group.points.map((point, pIdx) => (<li key={pIdx} className="flex items-start gap-3 text-sm text-gray-300 group/point"><span className="w-1.5 h-1.5 bg-orange-500 rounded-full mt-1.5 flex-shrink-0 group-hover/point:scale-150 group-hover/point:bg-white transition-all"></span><span>{point}</span></li>))}</ul>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="mt-8">
+                        <h4 className="text-xl font-bold text-orange-400 flex items-center gap-2 border-b border-slate-700 pb-2 mb-6"><Share2 className="w-6 h-6" /> {t.compTitle}</h4>
+                        <div className="bg-gradient-to-r from-slate-900 to-slate-800 p-5 rounded-xl border border-slate-600 mb-4 hover:border-green-400 transition-colors duration-300 hover:shadow-[0_0_15px_rgba(74,222,128,0.2)]"><div className="flex items-center gap-3 text-green-400 font-bold text-lg"><DollarSign className="w-5 h-5" /> {t.salary}</div></div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{t.benefitsList.map((benefit, idx) => (<div key={idx} className="bg-slate-900/30 p-4 rounded-xl border border-slate-700 hover:bg-slate-800 hover:border-orange-500/30 transition-all duration-300 hover:-translate-y-1"><h5 className="font-bold text-white mb-2">{benefit.title}</h5><ul className="text-xs text-gray-400 space-y-1">{benefit.items.map((item, i) => <li key={i}>• {item}</li>)}</ul></div>))}</div>
+                    </div>
+                </div>
+
+                <div className="space-y-10">
+                    <div>
+                        <h4 className="text-xl font-bold text-orange-400 flex items-center gap-2 border-b border-slate-700 pb-2 mb-6"><BrainCircuit className="w-6 h-6" /> {t.ksaTitle}</h4>
+                        <div className="space-y-6">
+                            <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-700/50 hover:bg-slate-800 hover:border-blue-500/50 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
+                                <div className="flex flex-wrap justify-between items-center mb-3 gap-2">
+                                    <h5 className="font-bold text-blue-400 text-sm uppercase tracking-wider">{t.ksa.knowledge.title}</h5>
+                                    <div className="flex flex-wrap gap-2 justify-end">{t.ksa.knowledge.tags.map((tag, i) => (<span key={i} className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 cursor-default hover:bg-blue-500 hover:text-white transition-colors">#{tag}</span>))}</div>
+                                </div>
+                                <ul className="space-y-1">{t.ksa.knowledge.points.map((k, i) => <li key={i} className="text-sm text-gray-300 flex gap-2"><span className="text-blue-500">•</span>{k}</li>)}</ul>
+                            </div>
+                            <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-700/50 hover:bg-slate-800 hover:border-green-500/50 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
+                                <div className="flex flex-wrap justify-between items-center mb-3 gap-2">
+                                    <h5 className="font-bold text-green-400 text-sm uppercase tracking-wider">{t.ksa.skill.title}</h5>
+                                    <div className="flex flex-wrap gap-2 justify-end">{t.ksa.skill.tags.map((tag, i) => (<span key={i} className="text-[10px] font-bold px-2 py-0.5 rounded bg-green-500/20 text-green-300 border border-green-500/30 cursor-default hover:bg-green-500 hover:text-white transition-colors">#{tag}</span>))}</div>
+                                </div>
+                                <ul className="space-y-1">{t.ksa.skill.points.map((k, i) => <li key={i} className="text-sm text-gray-300 flex gap-2"><span className="text-green-500">•</span>{k}</li>)}</ul>
+                            </div>
+                            <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-700/50 hover:bg-slate-800 hover:border-purple-500/50 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
+                                <div className="flex flex-wrap justify-between items-center mb-3 gap-2">
+                                    <h5 className="font-bold text-purple-400 text-sm uppercase tracking-wider">{t.ksa.attitude.title}</h5>
+                                    <div className="flex flex-wrap gap-2 justify-end">{t.ksa.attitude.tags.map((tag, i) => (<span key={i} className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 cursor-default hover:bg-purple-500 hover:text-white transition-colors">#{tag}</span>))}</div>
+                                </div>
+                                <ul className="space-y-1">{t.ksa.attitude.points.map((k, i) => <li key={i} className="text-sm text-gray-300 flex gap-2"><span className="text-purple-500">•</span>{k}</li>)}</ul>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <h4 className="text-lg font-bold text-gray-400 flex items-center gap-2 mb-6"><Book className="w-5 h-5" /> {t.termTitle}</h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">{t.terms.map((term, idx) => (<Flashcard key={idx} term={term.term} def={term.def} />))}</div>
+                    </div>
+                </div>
+            </div>
+            
+            {/* AI Interview Simulator */}
+            <div className="mt-16 border-t border-slate-700 pt-12">
+               <h4 className="text-2xl font-bold text-white mb-6 text-center">{lang === 'zh' ? "面試準備實驗室" : "Interview Prep Lab"}</h4>
+               <AIChatWidget 
+                  title={lang === 'zh' ? "AI 面試模擬器" : "AI Interview Simulator"}
+                  subtitle={lang === 'zh' ? "針對 PMM 職位的模擬面試教練" : "Mock interview coach for the PMM role"}
+                  systemPrompt="You are a Hiring Manager at MediaTek for the Smartphone Product Marketing Manager (PMM) role. Conduct a professional mock interview. Ask the user one question at a time related to the job description: Go-to-Market strategy, competitive analysis, or technical product knowledge. After the user answers, provide constructive feedback and then ask the next question."
+                  icon={<MessageSquare size={24} />}
+                  initialMessage={lang === 'zh' ? "歡迎來到 AI 面試模擬器。我是聯發科的招聘經理。準備好後，請告訴我，我們將開始針對產品行銷經理 (PMM) 職位進行模擬面試。" : "Welcome to the AI Interview Simulator. I am the Hiring Manager at MediaTek. When you are ready, let me know, and we will start a mock interview for the Product Marketing Manager (PMM) position."}
+                  placeholder={lang === 'zh' ? "我準備好了！" : "I'm ready to start!"}
+                />
+            </div>
+          </div>
+        </div>
+    </div>
+  );
+};
+
+const MarketSection = ({ lang }: { lang: Lang }) => {
+  const t = content[lang].market;
+  const [activeModal, setActiveModal] = useState<number | null>(null);
+  const [activeComp, setActiveComp] = useState<string | null>(null);
+
+  const diamondPositions = {
+      CUSTOMER: 'top-0 left-1/2 -translate-x-1/2',
+      SUPPLIER: 'bottom-0 left-1/2 -translate-x-1/2',
+      COMPETITOR: 'top-1/2 left-0 -translate-y-1/2',
+      COMPLEMENTOR: 'top-1/2 right-0 -translate-y-1/2'
+  };
+
+  const getPosClass = (cat: string) => {
+      if(cat.includes('CUSTOMER')) return diamondPositions.CUSTOMER;
+      if(cat.includes('SUPPLIER')) return diamondPositions.SUPPLIER;
+      if(cat.includes('COMPETITOR')) return diamondPositions.COMPETITOR;
+      if(cat.includes('COMPLEMENTOR')) return diamondPositions.COMPLEMENTOR;
+      return '';
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 animate-fade-in relative">
+      {activeModal !== null && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in" onClick={() => setActiveModal(null)}>
+              <div className="bg-slate-900 rounded-2xl border border-slate-600 p-6 max-w-lg w-full shadow-2xl relative animate-scale-up" onClick={e => e.stopPropagation()}>
+                  <button onClick={() => setActiveModal(null)} className="absolute top-4 right-4 text-gray-400 hover:text-white transition-colors"><X /></button>
+                  <div className={`inline-flex p-3 rounded-full mb-4 ${t.vnData[activeModal].color}`}>
+                      {t.vnData[activeModal].icon}
+                  </div>
+                  <h3 className="text-2xl font-bold text-white mb-4">{t.vnData[activeModal].category}</h3>
+                  <div className="space-y-4">
+                      <ul className="space-y-3">
+                          {t.vnData[activeModal].partners.map((p, i) => (
+                              <li key={i} className="text-sm text-gray-300 bg-slate-800 p-3 rounded-lg border border-slate-700">
+                                  <strong className="text-orange-400 block mb-1 text-base">{p.name}</strong>
+                                  <span>{p.details}</span>
+                              </li>
+                          ))}
+                      </ul>
+                      <div className="pt-4 border-t border-slate-700">
+                          <p className="text-sm text-gray-400 font-medium italic bg-slate-950 p-3 rounded border-l-4 border-orange-500">
+                              {t.vnData[activeModal].valueProvided}
+                          </p>
+                      </div>
+                  </div>
+              </div>
+          </div>
+      )}
+
+      <div className="text-center mb-16">
+        <h2 className="text-4xl font-bold text-white mb-4 flex items-center justify-center gap-3">
+          <TrendingUp className="text-orange-500 w-10 h-10 animate-bounce-slow" /> {t.title}
+        </h2>
+        <p className="text-gray-400 max-w-3xl mx-auto text-lg">{t.subtitle}</p>
+      </div>
+
+      <div className="mb-20">
+          <h3 className="text-2xl font-bold text-white mb-8 border-l-4 border-orange-500 pl-4">{t.resourceTitle}</h3>
+          <div className="grid md:grid-cols-2 gap-8">
+             <div className="bg-slate-900/60 p-8 rounded-3xl border border-slate-700 hover:border-orange-500/30 transition-all duration-300 hover:-translate-y-1">
+                  <div className="flex items-center gap-3 mb-6">
+                      <div className="p-3 bg-blue-900/30 rounded-full"><Box className="w-6 h-6 text-blue-400" /></div>
+                      <h4 className="text-xl font-bold text-white">{t.tangibleTitle}</h4>
+                  </div>
+                  <ul className="space-y-4">
+                      {t.tangiblePoints.map((point, i) => (
+                          <li key={i} className="flex items-start gap-3 text-gray-300">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-2 block flex-shrink-0"></span>
+                              <span>{point}</span>
+                          </li>
+                      ))}
+                  </ul>
+              </div>
+              <div className="bg-slate-900/60 p-8 rounded-3xl border border-slate-700 hover:border-orange-500/30 transition-all duration-300 hover:-translate-y-1">
+                  <div className="flex items-center gap-3 mb-6">
+                      <div className="p-3 bg-purple-900/30 rounded-full"><Zap className="w-6 h-6 text-purple-400" /></div>
+                      <h4 className="text-xl font-bold text-white">{t.intangibleTitle}</h4>
+                  </div>
+                  <ul className="space-y-4">
+                      {t.intangiblePoints.map((point, i) => (
+                          <li key={i} className="flex items-start gap-3 text-gray-300">
+                              <span className="w-1.5 h-1.5 rounded-full bg-purple-500 mt-2 block flex-shrink-0"></span>
+                              <span>{point}</span>
+                          </li>
+                      ))}
+                  </ul>
+              </div>
+          </div>
+          
+          <div className="mt-12">
+              <h4 className="text-lg font-bold text-gray-400 flex items-center gap-2 mb-6"><Book className="w-5 h-5" /> {t.termTitle}</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {t.terms.map((term, idx) => (
+                      <Flashcard key={idx} term={term.term} def={term.def} />
+                  ))}
+              </div>
+          </div>
+      </div>
+
+      <div className="grid lg:grid-cols-1 gap-20">
+           {/* MC-RS Matrix */}
+           <div className="bg-slate-800/50 backdrop-blur p-8 rounded-3xl border border-slate-700 shadow-xl w-full">
+              <h3 className="text-2xl font-bold text-orange-400 mb-8 text-center">{t.matrixTitle}</h3>
+              
+              <div className="flex flex-col xl:flex-row gap-12 items-center xl:items-start w-full justify-center">
+                  {/* Visual Matrix */}
+                  <div className="w-full aspect-square max-w-[350px] mx-auto xl:mx-0 xl:w-1/2 xl:max-w-none xl:aspect-auto xl:h-96 relative border-l-2 border-b-2 border-gray-600 bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:20px_20px]">
+                      <div className="absolute bottom-[-30px] right-0 text-sm text-gray-400 font-bold tracking-wider">{t.matrixX}</div>
+                      
+                      <div className="absolute top-0 left-[-20px] xl:left-[-60px] h-full flex flex-col justify-center items-center gap-0.5 xl:gap-1">
+                         {Array.isArray(t.matrixY) ? (
+                              t.matrixY.map((char, i) => (
+                                  <span key={i} className="text-sm text-gray-400 font-bold leading-none">{char}</span>
+                              ))
+                          ) : (
+                              <span className="text-sm text-gray-400 font-bold tracking-wider whitespace-nowrap" style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>
+                                  {t.matrixY}
+                              </span>
+                          )}
+                      </div>
+                      
+                      <div 
+                        className={`absolute top-[10%] right-[10%] group cursor-pointer z-10 transition-all duration-300 ${activeComp && activeComp !== 'qualcomm' ? 'opacity-30 blur-[1px]' : 'opacity-100 scale-110'}`}
+                        onMouseEnter={() => setActiveComp('qualcomm')}
+                        onMouseLeave={() => setActiveComp(null)}
+                      >
+                          <div className={`w-4 h-4 xl:w-5 xl:h-5 bg-red-500 rounded-full border-2 border-white shadow-[0_0_15px_rgba(239,68,68,0.8)] ${activeComp === 'qualcomm' ? 'animate-ping' : ''}`}></div>
+                          {activeComp !== 'qualcomm' && <div className="w-4 h-4 xl:w-5 xl:h-5 bg-red-500 rounded-full border-2 border-white absolute inset-0"></div>}
+                          <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 text-[10px] xl:text-xs text-red-400 font-bold whitespace-nowrap bg-slate-900/80 px-2 py-1 rounded">Qualcomm</div>
+                      </div>
+
+                      <div 
+                        className={`absolute top-[40%] right-[40%] group cursor-pointer z-10 transition-all duration-300 ${activeComp && activeComp !== 'samsung' ? 'opacity-30 blur-[1px]' : 'opacity-100 scale-110'}`}
+                        onMouseEnter={() => setActiveComp('samsung')}
+                        onMouseLeave={() => setActiveComp(null)}
+                      >
+                          <div className={`w-4 h-4 xl:w-5 xl:h-5 bg-blue-500 rounded-full border-2 border-white shadow-[0_0_15px_rgba(59,130,246,0.8)] ${activeComp === 'samsung' ? 'animate-ping' : ''}`}></div>
+                          {activeComp !== 'samsung' && <div className="w-4 h-4 xl:w-5 xl:h-5 bg-blue-500 rounded-full border-2 border-white absolute inset-0"></div>}
+                          <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 text-[10px] xl:text-xs text-blue-400 font-bold whitespace-nowrap bg-slate-900/80 px-2 py-1 rounded">Samsung LSI</div>
+                      </div>
+
+                      <div 
+                        className={`absolute top-[50%] left-[20%] group cursor-pointer z-10 transition-all duration-300 ${activeComp && activeComp !== 'unisoc' ? 'opacity-30 blur-[1px]' : 'opacity-100 scale-110'}`}
+                        onMouseEnter={() => setActiveComp('unisoc')}
+                        onMouseLeave={() => setActiveComp(null)}
+                      >
+                          <div className={`w-4 h-4 xl:w-5 xl:h-5 bg-purple-500 rounded-full border-2 border-white shadow-[0_0_15px_rgba(168,85,247,0.8)] ${activeComp === 'unisoc' ? 'animate-ping' : ''}`}></div>
+                          {activeComp !== 'unisoc' && <div className="w-4 h-4 xl:w-5 xl:h-5 bg-purple-500 rounded-full border-2 border-white absolute inset-0"></div>}
+                          <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 text-[10px] xl:text-xs text-purple-400 font-bold whitespace-nowrap bg-slate-900/80 px-2 py-1 rounded">UNISOC</div>
+                      </div>
+
+                      <div 
+                        className={`absolute bottom-[10%] left-[10%] group cursor-pointer z-10 transition-all duration-300 ${activeComp && activeComp !== 'apple' ? 'opacity-30 blur-[1px]' : 'opacity-100 scale-110'}`}
+                        onMouseEnter={() => setActiveComp('apple')}
+                        onMouseLeave={() => setActiveComp(null)}
+                      >
+                          <div className={`w-4 h-4 xl:w-5 xl:h-5 bg-gray-500 rounded-full border-2 border-white shadow-[0_0_15px_rgba(107,114,128,0.8)] ${activeComp === 'apple' ? 'animate-ping' : ''}`}></div>
+                          {activeComp !== 'apple' && <div className="w-4 h-4 xl:w-5 xl:h-5 bg-gray-500 rounded-full border-2 border-white absolute inset-0"></div>}
+                          <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 text-[10px] xl:text-xs text-gray-400 font-bold whitespace-nowrap bg-slate-900/80 px-2 py-1 rounded">Apple</div>
+                      </div>
+                  </div>
+
+                  {/* Competitor Cards */}
+                  <div className="w-full xl:w-1/2 space-y-4 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
+                      {t.competitorsList.map((comp, idx) => (
+                          <div 
+                            key={idx} 
+                            className={`bg-slate-900 p-5 rounded-xl border transition-all duration-300 cursor-default group hover:shadow-[0_0_20px_rgba(249,115,22,0.3)] hover:border-orange-500/50 hover:translate-x-1
+                                ${activeComp === comp.id ? `border-${comp.color.split('-')[1]}-500 shadow-lg bg-slate-800` : 'border-slate-700'}
+                                ${activeComp && activeComp !== comp.id ? 'opacity-40 grayscale' : 'opacity-100'}
+                            `}
+                            onMouseEnter={() => setActiveComp(comp.id)}
+                            onMouseLeave={() => setActiveComp(null)}
+                          >
+                              <div className="flex justify-between items-start mb-3">
+                                  <div className="flex items-center gap-2">
+                                      <div className={`w-3 h-3 rounded-full ${comp.color}`}></div>
+                                      <h4 className="font-bold text-white text-lg">{comp.name}</h4>
+                                  </div>
+                              </div>
+                              <div className="flex gap-4 text-xs text-gray-400 mb-3 font-mono">
+                                  <span>MC: <span className="text-white font-bold">{comp.mc}</span></span>
+                                  <span>RS: <span className="text-white font-bold">{comp.rs}</span></span>
+                              </div>
+                              <p className="text-sm text-gray-300 leading-relaxed border-t border-slate-800 pt-2">
+                                  {comp.analysis}
+                              </p>
+                          </div>
+                      ))}
+                  </div>
+              </div>
+           </div>
+
+           <div className="bg-slate-900/80 backdrop-blur p-8 rounded-3xl border border-slate-700 shadow-lg mt-12 w-full overflow-hidden">
+              <h3 className="text-2xl font-bold text-orange-400 mb-12 text-center">{t.valueNetTitle}</h3>
+              <div className="relative w-full aspect-square max-w-[350px] sm:max-w-[400px] xl:max-w-2xl mx-auto h-auto">
+                  <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-20">
+                      <div className="w-20 h-20 md:w-32 md:h-32 rounded-full bg-gradient-to-br from-orange-500 to-amber-600 flex items-center justify-center shadow-[0_0_30px_rgba(234,88,12,0.5)] animate-pulse-slow">
+                          <span className="font-extrabold text-white text-base md:text-xl">MediaTek</span>
+                      </div>
+                  </div>
+
+                  <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
+                      <line x1="50%" y1="50%" x2="50%" y2="10%" stroke="#475569" strokeWidth="2" strokeDasharray="5,5" />
+                      <line x1="50%" y1="50%" x2="50%" y2="90%" stroke="#475569" strokeWidth="2" strokeDasharray="5,5" />
+                      <line x1="50%" y1="50%" x2="10%" y2="50%" stroke="#475569" strokeWidth="2" strokeDasharray="5,5" />
+                      <line x1="50%" y1="50%" x2="90%" y2="50%" stroke="#475569" strokeWidth="2" strokeDasharray="5,5" />
+                  </svg>
+
+                  {t.vnData.map((item, idx) => (
+                      <div 
+                          key={idx}
+                          className={`absolute ${getPosClass(item.id)} z-10 w-20 h-20 md:w-40 md:h-40 cursor-pointer group transition-all duration-300 hover:scale-110`}
+                          onClick={() => setActiveModal(idx)}
+                      >
+                          <div className={`w-full h-full rounded-2xl border-2 flex flex-col items-center justify-center text-center p-1 md:p-4 bg-slate-900 shadow-xl ${item.color} group-hover:bg-slate-800 transition-colors`}>
+                              <div className="mb-0.5 md:mb-2 scale-75 md:scale-100">{item.icon}</div>
+                              <h4 className="font-bold text-white text-[9px] md:text-sm leading-tight">{item.category}</h4>
+                              <p className="text-[7px] md:text-[10px] text-gray-400 mt-0.5 hidden md:block">{t.clickDetails}</p>
+                          </div>
+                      </div>
+                  ))}
+              </div>
+           </div>
+      </div>
+      
+      {/* AI Strategy Consultant */}
+      <div className="mt-20 max-w-4xl mx-auto">
+          <AIChatWidget 
+            title={lang === 'zh' ? "AI 策略顧問" : "AI Strategy Consultant"}
+            subtitle={lang === 'zh' ? "基於競合價值網模型的策略分析" : "Strategic analysis based on Co-opetitive Value Net model"}
+            systemPrompt="You are a Strategy Consultant specializing in Co-opetition and Value Net theory (Brandenburger & Nalebuff). Help the user analyze MediaTek's market position using concepts like Market Commonality, Resource Similarity, and the four nodes of the Value Net (Customers, Suppliers, Competitors, Complementors). Provide strategic recommendations."
+            icon={<BrainCircuit size={24} />}
+            initialMessage={lang === 'zh' ? "我是您的 AI 策略顧問。我們可以利用競合價值網模型來探討聯發科的策略情境。您想分析哪一部分？(例如：競爭者的高通、或是互補者台積電)" : "I am your AI Strategy Consultant. We can use the Value Net model to explore MediaTek's strategic scenarios. Which part would you like to analyze? (e.g., Competitor Qualcomm, or Complementor TSMC)"}
+            placeholder={lang === 'zh' ? "如何利用互補者來對抗競爭者？" : "How to leverage complementors to fight competitors?"}
+          />
+      </div>
+    </div>
+  );
+};
+
+const QASection = ({ lang }: { lang: Lang }) => {
+  const t = content[lang].qa;
+  const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [activeQuiz, setActiveQuiz] = useState<number | null>(null);
+  const [quizResult, setQuizResult] = useState<{[key: number]: boolean}>({});
+
+  const handleQuizAnswer = (qIdx: number, isCorrect: boolean) => {
+    setQuizResult(prev => ({...prev, [qIdx]: isCorrect}));
+    setActiveQuiz(qIdx);
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 animate-fade-in">
+        <div className="text-center mb-10">
+          <h2 className="text-4xl font-bold mb-3 flex items-center justify-center gap-3 text-white">
+            <MessageCircle className="text-orange-500 w-10 h-10 animate-bounce-slow" /> {t.title}
+          </h2>
+          <p className="text-gray-400">{t.subtitle}</p>
+        </div>
+
+        {/* Quiz Section - Moved to Top */}
+        <div className="mb-16 space-y-6">
+            <h3 className="text-2xl font-bold text-white border-l-4 border-orange-500 pl-4">{t.quizTitle}</h3>
+            {t.quizzes.map((quiz, idx) => (
+                <div key={idx} className="bg-slate-900 p-6 rounded-2xl border border-slate-700">
+                    <span className="text-xs font-bold text-orange-400 uppercase mb-2 block">{quiz.category}</span>
+                    <h4 className="text-lg font-bold text-white mb-4">{quiz.question}</h4>
+                    <div className="space-y-2">
+                        {quiz.options.map((opt, oIdx) => (
+                            <button
+                                key={oIdx}
+                                onClick={() => handleQuizAnswer(idx, opt.isCorrect)}
+                                className={`w-full text-left p-3 rounded-lg border transition-all ${
+                                    activeQuiz === idx 
+                                        ? opt.isCorrect 
+                                            ? 'bg-green-900/50 border-green-500 text-white' 
+                                            : 'bg-slate-800 border-slate-700 text-gray-400'
+                                        : 'bg-slate-800 border-slate-700 hover:bg-slate-750 text-gray-300'
+                                }`}
+                            >
+                                {opt.text}
+                                {activeQuiz === idx && opt.isCorrect && <CheckCircle2 className="inline ml-2 w-4 h-4 text-green-500" />}
+                            </button>
+                        ))}
+                    </div>
+                    {activeQuiz === idx && (
+                        <div className={`mt-4 p-4 rounded-lg text-sm ${quizResult[idx] ? 'bg-green-900/20 text-green-300' : 'bg-red-900/20 text-red-300'}`}>
+                            {quizResult[idx] ? '✅ Correct! ' : '❌ Incorrect. '}
+                            {quiz.explanation}
+                        </div>
+                    )}
+                </div>
+            ))}
+        </div>
+
+        {/* FAQ Accordion - Moved Below Quiz */}
+        <div className="mb-16 space-y-4">
+            <h3 className="text-2xl font-bold text-white border-l-4 border-orange-500 pl-4 mb-6">{t.faqTitle}</h3>
+            {t.faqs.map((faq, idx) => (
+                <div key={idx} className="bg-slate-900 border border-slate-700 rounded-xl overflow-hidden">
+                    <button 
+                        onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                        className="w-full flex items-center justify-between p-4 text-left font-bold text-white hover:bg-slate-800 transition-colors"
+                    >
+                        <span className="flex items-center gap-3">
+                            <span className="text-orange-500 font-extrabold">Q{idx+1}</span>
+                            {faq.q}
+                        </span>
+                        {openFaq === idx ? <ChevronUp className="w-5 h-5 text-gray-400" /> : <ChevronDown className="w-5 h-5 text-gray-400" />}
+                    </button>
+                    <div className={`px-4 pb-4 text-gray-300 text-sm leading-relaxed ${openFaq === idx ? 'block' : 'hidden'}`}>
+                        <div className="pt-2 border-t border-slate-700 mt-2">
+                            {faq.a}
+                        </div>
+                    </div>
+                </div>
+            ))}
+        </div>
+
+        {/* Report Issue Button - Moved to Bottom */}
+        <div className="flex justify-center mt-12 mb-8">
+             <a 
+                href="https://mail.google.com/mail/?view=cm&fs=1&to=hank940121@gmail.com&su=Project%20Issue%20Report&body=Hi%20Team," 
+                target="_blank" 
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 px-8 py-4 bg-red-600 hover:bg-red-700 text-white rounded-full text-base font-bold shadow-lg hover:shadow-red-500/30 transition-all transform hover:-translate-y-1 w-full sm:w-auto justify-center"
+             >
+                <Mail className="w-6 h-6" />
+                {t.reportIssue}
+             </a>
+        </div>
+
+        {/* AI Live Chat */}
+        <div className="mt-16">
+            <AIChatWidget 
+              title={lang === 'zh' ? "AI 即時客服" : "AI Live Chat"}
+              subtitle={lang === 'zh' ? "關於本專案與網站的任何問題" : "Any questions about this project and website"}
+              systemPrompt="You are the friendly AI Assistant for the 'MediaTek Co-opetitive Dynamics' project website created by students. Answer visitor questions about the team members (Tammy, Khine, Jeremy, Ian), the project motivation, the company overview, the job role, and the market analysis presented on the site. Be helpful, concise, and engaging."
+              icon={<Bot size={24} />}
+              initialMessage={lang === 'zh' ? "您好！我是本網站的 AI 助理。對於我們的專案成員、聯發科介紹或是網站內容有任何疑問嗎？歡迎隨時提問！" : "Hello! I'm the AI Assistant for this website. Do you have any questions about our team members, MediaTek, or the content? Feel free to ask!"}
+              placeholder={lang === 'zh' ? "這個專案的動機是什麼？" : "What is the motivation behind this project?"}
+            />
+        </div>
+    </div>
+  );
+};
+
+// --- Main App Component ---
+
+const App = () => {
+  const [lang, setLang] = useState<Lang>('zh');
+  const [page, setPage] = useState<Page>('home');
+
+  // Simple scroll to top when page changes
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [page]);
+
+  const renderContent = () => {
+    switch (page) {
+      case 'team': return <TeamSection lang={lang} />;
+      case 'company': return <CompanySection lang={lang} />;
+      case 'job': return <JobSection lang={lang} />;
+      case 'market': return <MarketSection lang={lang} />;
+      case 'qa': return <QASection lang={lang} />;
+      case 'home':
+      default: return <HomePage lang={lang} setPage={setPage} />;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-50 font-sans selection:bg-orange-500 selection:text-white pb-12">
+      <Navbar lang={lang} setLang={setLang} page={page} setPage={setPage} />
+      
+      <div className={`transition-opacity duration-500 ${page === 'home' ? '' : 'pt-24'}`}>
+         {renderContent()}
+      </div>
+
+      {page !== 'home' && (
+        <footer className="mt-20 border-t border-slate-800 pt-8 text-center text-gray-500 text-sm">
+           <p>© 2025 Co-opetitive Dynamics Course Project. MediaTek Analysis.</p>
+        </footer>
+      )}
+    </div>
+  );
+};
+
+export default App;
